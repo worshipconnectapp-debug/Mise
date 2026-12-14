@@ -333,6 +333,7 @@ a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-800)}
 </sc-for>
 </div>
 <sc-if value="{{ rcListNote }}" hint-placeholder-val="{{ false }}"><div style="background:var(--color-accent-2-200);color:var(--color-accent-2-900);border-radius:20px;padding:10px 14px;font-size:13px">{{ rcListNote }}</div></sc-if>
+<button class="btn btn-secondary" onClick="{{ snapMore }}" style="min-height:48px;font-size:15px;width:100%;flex:none">Long receipt? Snap the next part</button>
 <button class="btn btn-primary" onClick="{{ saveReceipt }}" disabled="{{ rcNone }}" style="min-height:52px;font-size:17px;width:100%;flex:none">{{ rcCta }}</button>
 </div>
 </div>
@@ -533,6 +534,15 @@ const getDetector = () => detectorP || (detectorP = (async () => {
     catch (e) { return null; }
   };
 })().catch((e) => { detectorP = null; throw e; }));
+// The part of the camera picture inside the receipt guide on screen.
+const guideCrop = (video) => {
+  const ew = video.clientWidth, eh = video.clientHeight, vw = video.videoWidth, vh = video.videoHeight;
+  if (!ew || !eh || !vw || !vh) return null;
+  const k = Math.max(ew / vw, eh / vh);
+  const shownW = ew / k, shownH = eh / k, ox = (vw - shownW) / 2, oy = (vh - shownH) / 2;
+  const ix = 0.07, iy = 0.02; // a little outside the guide, so edges of the receipt are kept
+  return { x: Math.round(ox + shownW * ix), y: Math.round(oy + shownH * iy), w: Math.round(shownW * (1 - 2 * ix)), h: Math.round(shownH * (1 - 2 * iy)) };
+};
 // Receipt reading: Tesseract (text recognition) runs on the phone; loaded only when first needed.
 let tessP = null;
 const loadTess = () => tessP || (tessP = new Promise((res, rej) => {
@@ -544,13 +554,15 @@ const loadTess = () => tessP || (tessP = new Promise((res, rej) => {
   document.head.appendChild(sc);
 }));
 // Grey, contrast-stretched copy of the photo, about 1800px wide: what text recognition reads best.
-const receiptCanvas = (src) => {
-  const w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height;
+const receiptCanvas = (src, crop) => {
+  const W = src.videoWidth || src.naturalWidth || src.width, H = src.videoHeight || src.naturalHeight || src.height;
+  let sx = 0, sy = 0, w = W, h = H;
+  if (crop) { sx = crop.x; sy = crop.y; w = crop.w; h = crop.h; }
   const k = Math.min(2.5, 1800 / w);
   const cv = document.createElement('canvas');
   cv.width = Math.round(w * k); cv.height = Math.round(h * k);
   const ctx = cv.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(src, 0, 0, cv.width, cv.height);
+  ctx.drawImage(src, sx, sy, w, h, 0, 0, cv.width, cv.height);
   const img = ctx.getImageData(0, 0, cv.width, cv.height), d = img.data;
   let lo = 255, hi = 0;
   for (let i = 0; i < d.length; i += 16) { const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; if (g < lo) lo = g; if (g > hi) hi = g; }
@@ -566,9 +578,39 @@ const receiptCanvas = (src) => {
 const RC_SKIP = /\b(sub ?total|total|tax|vat|change|cash|card|visa|master|amex|debit|credit|balance|tender|paid|payment|savings?|saved|discount|coupon|points|member|thank|receipt|approved|auth|ref|terminal|store|tel|phone|www|items? sold|qty|tip|refund|rounding)\b/i;
 const HOUSEHOLD = /soap|detergent|paper|towel|tissue|toilet|foil|wrap|bags?\b|bleach|clean|battery|batteries|sponge|shampoo|toothpaste|razor|diaper|napkin|candle|bulb/i;
 const titleCase = (t) => t.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
-const parseReceipt = (text) => {
+// Grocery words and common receipt shorthand. A line counts as food only if one of its words is here.
+const FOOD_WORDS = ('milk mlk oat soy almond cream crm butter btr marg cheese chs chse ched cheddar mozz mozzarella parm parmesan feta brie yogurt yoghurt yog ygt egg eggs lg kefir ' +
+  'bread brd bagel bagels bun buns roll rolls loaf toast tortilla tortillas wrap pita naan croissant muffin muffins cake cookie cookies biscuit biscuits cracker crackers pastry pie donut ' +
+  'chicken chkn chk ckn breast thigh thighs wing wings drumstick beef bf steak stk mince grnd ground pork chop chops bacon bcn ham sausage saus sausages turkey trky lamb veal salami pepperoni hotdog hot dog jerky ' +
+  'fish salmon slmn tuna cod shrimp prawn prawns crab tilapia sardine sardines anchovy ' +
+  'apple apples aple banana bananas bnna bnn orange oranges lemon lemons lime limes grape grapes berry berries strawberry strawberries straw blueberry blueberries blue raspberry raspberries peach peaches pear pears plum plums cherry cherries mango mangoes pineapple melon watermelon kiwi avocado avocados avo ' +
+  'tomato tomatoes tom toms potato potatoes pot pots onion onions onio carrot carrots crrt celery lettuce ltc spinach kale cabbage broccoli brocc cauliflower pepper peppers cucumber cuke zucchini squash corn peas pea beans bean garlic ginger mushroom mushrooms mush herbs basil cilantro parsley salad greens sprouts asparagus beet beets radish leek leeks ' +
+  'rice pasta spaghetti penne rigatoni macaroni noodle noodles ramen flour sugar salt oil olive vinegar sauce ketchup mustard mayo mayonnaise dressing salsa soup broth stock cereal oats oatmeal granola honey jam jelly peanut pb nut nuts almonds walnuts cashews ' +
+  'chips crisps popcorn pretzel pretzels candy chocolate choc snack snacks bar bars ' +
+  'coffee tea juice jce water soda cola pop lemonade beer wine kombucha drink drinks sparkling ' +
+  'frozen frz fz pizza ice icecream gelato fries nugget nuggets waffles dinner entree burrito dumplings ' +
+  'can cnd canned beans tuna corn tomato chickpeas lentils hummus tofu tempeh baby organic org ' +
+  'spice spices cinnamon vanilla yeast baking powder soda cocoa syrup maple').split(/\s+/);
+const FOOD = new Set(FOOD_WORDS);
+const isFoody = (name) => name.toLowerCase().split(/[^a-z]+/).some((w) => w.length >= 2 && (FOOD.has(w) || (w.length >= 4 && FOOD.has(w.replace(/e?s$/, '')))));
+// Looks like real words: enough vowels, not mostly one letter, no long consonant runs.
+const wordy = (name) => {
+  const letters = name.replace(/[^A-Za-z]/g, '');
+  if (letters.length < 3) return false;
+  const vowels = (letters.match(/[aeiouy]/gi) || []).length;
+  if (vowels / letters.length < 0.18) return false;
+  if (/[bcdfghjklmnpqrstvwxz]{5,}/i.test(letters)) return false;
+  if (/(.)\1\1/i.test(letters)) return false;
+  return true;
+};
+const parseReceipt = (ocrLines, text) => {
   const out = [];
-  for (const raw of String(text || '').split('\n')) {
+  const rows = ocrLines.length ? ocrLines.map((l) => ({ text: l.text, conf: l.confidence })) : String(text || '').split('\n').map((t) => ({ text: t, conf: 100 }));
+  for (const row of rows) {
+    if (row.conf < 55) continue;
+    const raw = row.text;
+    const junk = (raw.match(/[^A-Za-z0-9 .,$£€@%&'*\-\/]/g) || []).length;
+    if (junk > 3) continue;
     const line = raw.replace(/[|_~=*]+/g, ' ').replace(/\s+/g, ' ').trim();
     const m = /^(.*?[A-Za-z].*?)\s+[$£€]?\s?(-?\d{1,4}[.,]\d{2})\s*[A-Z*]{0,2}$/.exec(line);
     if (!m) continue;
@@ -581,8 +623,10 @@ const parseReceipt = (text) => {
     name = name.replace(/^\d{3,}\s+/, '').replace(/\s\d{4,}\b/g, '').replace(/[^A-Za-z0-9&%' .-]/g, ' ').replace(/\s+/g, ' ').trim();
     if ((name.match(/[A-Za-z]/g) || []).length < 3) continue;
     const skip = HOUSEHOLD.test(name);
+    const food = !skip && isFoody(name);
+    if (!food && (!wordy(name) || row.conf < 75)) continue;
     const [cat, loc, days] = offPlace([name.toLowerCase()]);
-    out.push({ name: titleCase(name), qty, unit: 'item', cat, loc: skip ? null : loc, exp: skip ? null : days, price, skip, on: !skip });
+    out.push({ name: titleCase(name), qty, unit: 'item', cat, loc: skip ? null : loc, exp: skip ? null : days, price, skip, unsure: !skip && !food, on: food });
   }
   return out.slice(0, 60);
 };
@@ -734,18 +778,21 @@ class Component extends DCLogic {
     const best = days == null ? 7 : EXP_OPTS.filter(o => o[0] != null).reduce((a, o) => Math.abs(o[0] - days) < Math.abs(a[0] - days) ? o : a)[0];
     this.setState({ draft: { code, known: !!p, name: p ? p.name : '', brand: p ? p.brand : '', cat: p ? p.cat : 'dry', loc: existing ? existing.loc : (p ? p.loc : 'pantry'), unit: p ? p.unit : 'item', qty: 1, exp: best }, phase: 'idle', looking: false, lastCode: code, manualOpen: false, manualCode: '' });
   }
-  async readReceiptFrom(src) {
+  async readReceiptFrom(src, crop) {
     if (this.state.phase !== 'idle') return;
     this.setState({ phase: 'found', ocrPct: 0, ocrMsg: 'Getting the receipt reader…', manualOpen: false });
     try {
-      const cv = receiptCanvas(src);
+      const cv = receiptCanvas(src, crop);
       const T = await loadTess();
       this.setState({ ocrMsg: 'Reading the receipt…' });
       const r = await T.recognize(cv, 'eng', { logger: (m) => { if (m.status === 'recognizing text') this.setState({ ocrPct: Math.round(m.progress * 100) }); } });
-      const lines = parseReceipt(r && r.data && r.data.text);
-      if (!lines.length) { this.setState({ phase: 'idle', ocrMsg: '', ocrPct: 0 }); return this.toast('Couldn’t find any items. Try a flat, well-lit photo of the whole receipt.'); }
+      const fresh = parseReceipt((r && r.data && r.data.lines) || [], r && r.data && r.data.text);
+      const carry = this.state.rcCarry || [];
+      const seen = new Set(carry.map((l) => l.name.toLowerCase() + '|' + l.price));
+      const lines = [...carry, ...fresh.filter((l) => !seen.has(l.name.toLowerCase() + '|' + l.price))];
+      if (!lines.some((l) => l.on || l.unsure)) { this.setState({ phase: 'idle', ocrMsg: '', ocrPct: 0 }); return this.toast('Couldn’t find any items. Try a flat, well-lit photo of the whole receipt.'); }
       const total = lines.reduce((a, l) => a + l.price, 0);
-      this.setState({ receipt: { lines, store: 'Your receipt', total }, phase: 'idle', ocrMsg: '', ocrPct: 0 });
+      this.setState({ receipt: { lines, store: 'Your receipt', total }, rcCarry: null, phase: 'idle', ocrMsg: '', ocrPct: 0 });
     } catch (err) {
       this.setState({ phase: 'idle', ocrMsg: '', ocrPct: 0 });
       this.toast('Couldn’t load the receipt reader. Check your connection and try again.');
@@ -763,12 +810,12 @@ class Component extends DCLogic {
     const bought = new Set(this.state.receipt.lines.map(l => lc(l.name)));
     const ticked = this.state.list.filter(l => !l.done && bought.has(lc(l.name))).length;
     const list = this.state.list.filter(l => l.done || !bought.has(lc(l.name)));
-    this.setState({ items, list, receipt: null, screen: 'kitchen', filter: 'all', phase: 'idle' });
+    this.setState({ items, list, receipt: null, rcCarry: null, screen: 'kitchen', filter: 'all', phase: 'idle' });
     this.toast(sel.length + ' item' + (sel.length > 1 ? 's' : '') + ' put away' + (ticked ? ' · ' + ticked + ' ticked off' : ''));
   }
   shoot() {
     if (this.state.phase !== 'idle' || this.state.draft || this.state.receipt) return;
-    if (this.state.scanMode === 'receipt' && this.state.cam === 'live' && this.videoEl && this.videoEl.readyState >= 2) { if (navigator.vibrate) { try { navigator.vibrate(40); } catch (e) {} } this.readReceiptFrom(this.videoEl); return; }
+    if (this.state.scanMode === 'receipt' && this.state.cam === 'live' && this.videoEl && this.videoEl.readyState >= 2) { if (navigator.vibrate) { try { navigator.vibrate(40); } catch (e) {} } this.readReceiptFrom(this.videoEl, guideCrop(this.videoEl)); return; }
   }
   saveDraft() {
     const d = this.state.draft;
@@ -937,9 +984,9 @@ class Component extends DCLogic {
       chips, groups, noResults: shown.length === 0,
 
       scanTitle: s.session ? s.session + ' added' : rm ? 'Scan receipt' : 'Scan',
-      receiptMode: rm, itemMode: !rm, frameInset: rm ? '5% 21%' : '16% 10%',
-      scanModes: [['item', 'Product'], ['receipt', 'Receipt']].map(([k, label]) => ({ label, bg: s.scanMode === k ? 'var(--color-accent)' : 'transparent', fg: s.scanMode === k ? 'var(--color-bg)' : 'var(--color-neutral-100)', pick: () => this.setState({ scanMode: k, phase: 'idle', manualCode: '' }) })),
-      scanHint: rm ? (s.cam === 'live' ? 'Fit the whole receipt in the frame, flat and well lit — tap to read' : 'Tap the frame to snap the whole receipt, flat and well lit')
+      receiptMode: rm, itemMode: !rm, frameInset: rm ? '3% 9%' : '16% 10%',
+      scanModes: [['item', 'Product'], ['receipt', 'Receipt']].map(([k, label]) => ({ label, bg: s.scanMode === k ? 'var(--color-accent)' : 'transparent', fg: s.scanMode === k ? 'var(--color-bg)' : 'var(--color-neutral-100)', pick: () => this.setState({ scanMode: k, phase: 'idle', manualCode: '', rcCarry: null }) })),
+      scanHint: rm ? (s.rcCarry ? s.rcCarry.length + ' items so far. Now snap the next part of the receipt — a little overlap is fine' : s.cam === 'live' ? 'Fit the receipt in the frame, flat and well lit, then tap. Long receipt? Do the top part first' : 'Tap the frame to snap the receipt, flat and well lit. Long receipt? Do the top part first')
         : s.cam === 'live' ? 'Point at a barcode — it scans by itself'
         : s.cam === 'starting' ? 'Starting the camera… allow camera access if asked'
         : s.cam === 'blocked' ? 'Camera is off for Mise — tap the frame to snap a photo instead, or type the digits'
@@ -953,12 +1000,13 @@ class Component extends DCLogic {
       goReceipt: () => this.setState({ screen: 'scan', scanMode: 'receipt', phase: 'idle', manualOpen: false }),
       rcStoreCaps: RECEIPT.store.toUpperCase(), rcTotal: money(RC_TOTAL), rcCode: RECEIPT.code,
       rcPreview: RECEIPT.lines.map(l => ({ name: l.name.toUpperCase(), price: money(l.price) })),
-      receiptOpen: !!rcp, showFakeReceipt: rm && s.cam !== 'live', closeReceipt: () => this.setState({ receipt: null }), saveReceipt: () => this.saveReceipt(),
+      receiptOpen: !!rcp, showFakeReceipt: rm && s.cam !== 'live', closeReceipt: () => this.setState({ receipt: null, rcCarry: null }),
+      snapMore: () => this.setState((st) => ({ rcCarry: st.receipt.lines, receipt: null, phase: 'idle' })), saveReceipt: () => this.saveReceipt(),
       rcKicker: rcp && rcp.store ? rcp.store + ' · ' + money(rcp.total || 0) : RECEIPT.store + ' · ' + RECEIPT.when + ' · ' + money(RC_TOTAL),
       rcTitle: rcLines.length + ' items found',
       rcRows: rcLines.map((l, i) => ({
         name: l.name, ...tick(l.on), on: l.on, op: l.on ? 1 : 0.55,
-        sub: l.on ? l.qty + ' ' + l.unit + ' · ' + (l.exp == null ? 'No date' : l.exp <= 6 ? 'use within ' + l.exp + ' days' : 'best before ' + fmtDate(l.exp)) : l.skip ? 'Household · not kept in the kitchen' : 'Not adding',
+        sub: l.on ? l.qty + ' ' + l.unit + ' · ' + (l.exp == null ? 'No date' : l.exp <= 6 ? 'use within ' + l.exp + ' days' : 'best before ' + fmtDate(l.exp)) : l.skip ? 'Household · not kept in the kitchen' : l.unsure ? 'Not sure this is food · tick to add' : 'Not adding',
         locLabel: l.loc ? LOCS.find(x => x[0] === l.loc)[1] : '',
         rename: (e) => setLine(i, { name: e.target.value }),
         toggle: () => setLine(i, { on: !l.on, loc: l.loc || 'pantry', exp: l.exp == null && !l.on ? 30 : l.exp }),
