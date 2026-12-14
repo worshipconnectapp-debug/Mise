@@ -1,5 +1,5 @@
 // Mise offline support: keep the app's own files so it opens without a connection.
-const CACHE = 'mise-v1';
+const CACHE = 'mise-v2';
 const SHELL = ['./', 'index.html', 'support.js', 'react.production.min.js', 'react-dom.production.min.js',
   'ds/organic/styles.css', 'ds/organic/_ds_bundle.js', 'vendor/zxing-0.21.3.min.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
