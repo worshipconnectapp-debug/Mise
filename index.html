@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mise</title>
+<meta name="theme-color" content="#f5ead8">
+<meta name="description" content="Mise keeps track of your kitchen: scan groceries in, see what to use soon, cook from what you have and build your next shopping list.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mise">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<script src="react.production.min.js"></script>
+<script src="react-dom.production.min.js"></script>
+<script src="support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="ds/organic/styles.css">
+<script src="ds/organic/_ds_bundle.js"></script>
+<style>
+html,body{margin:0;background:var(--color-bg);height:100%;overflow:hidden;overscroll-behavior:none}
+a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-800)}
+@keyframes kscan{from{top:14%}to{top:82%}}
+@keyframes kup{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+.kscroll::-webkit-scrollbar{display:none}
+</style>
+</helmet>
+<div style="height:100dvh;display:flex;justify-content:center;background:var(--color-bg)">
+<div style="display:none">
+<h2 style="margin:0">Mise</h2>
+<p style="margin:0;font-size:15px;color:var(--color-neutral-800);text-wrap:pretty">A home kitchen inventory. Scan a barcode, confirm where it lives and when it goes off — Mise keeps count, nudges you before things spoil, suggests recipes from what you have, and curates your next grocery shop.</p>
+<div style="display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--color-neutral-800)">
+<div><strong>Try:</strong> tap the scan button and point your camera at any product’s barcode. Mise reads it by itself and looks the product up in Open Food Facts. If it isn’t listed, name it once and Mise remembers it. No camera? Tap the frame to take a photo of the barcode, or type the digits.</div>
+<div>Tap any item to adjust count, move it, or mark it used up.</div>
+<div><strong>Recipes</strong> rank by what you already have and what needs using up. Plan one and its missing ingredients flow into the Curator.</div>
+<div><strong>Receipts:</strong> switch the scanner to Receipt and tap the frame. It reads the whole shop, or just the barcode printed on the receipt, then puts everything away and ticks it off your list.</div>
+<div><strong>Curator</strong> builds your next shop from running-out items, spoilers, planned meals and buying habits.</div>
+</div>
+</div>
+
+<div style="width:100%;max-width:520px;height:100dvh;flex:none">
+<div style="position:relative;width:100%;height:100%;overflow:hidden;background:var(--color-bg);display:flex;flex-direction:column">
+
+<div style="height:max(24px, env(safe-area-inset-top));flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px;font-size:15px;font-weight:600;position:relative;z-index:5;color:{{ statusFg }}">
+
+</div>
+
+<sc-if value="{{ isKitchen }}" hint-placeholder-val="{{ true }}">
+<div class="kscroll" style="flex:1;overflow-y:auto;padding:8px 20px 24px;display:flex;flex-direction:column;gap:18px;scrollbar-width:none">
+<div style="display:flex;flex-direction:column;gap:2px">
+<div style="font-size:13px;color:var(--color-neutral-700)">Saturday, 6 December</div>
+<h1 style="margin:0;font-size:36px">Your kitchen</h1>
+<div style="font-size:14px;color:var(--color-neutral-800)">{{ summary }}</div>
+</div>
+<div style="position:relative">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:16px;top:13px;color:var(--color-neutral-600)"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+<input class="input" placeholder="Search milk, rice, peas…" value="{{ query }}" onChange="{{ onQuery }}" style="min-height:44px;padding-left:44px;font-size:15px">
+</div>
+
+<sc-if value="{{ hasSoon }}" hint-placeholder-val="{{ true }}">
+<div style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h4 style="margin:0">Use soon</h4><span style="font-size:12px;color:var(--color-neutral-700)">{{ soonCaption }}</span></div>
+<div class="kscroll" style="display:flex;gap:10px;overflow-x:auto;margin:0 -20px;padding:0 20px 4px;scrollbar-width:none">
+<sc-for list="{{ soon }}" as="s" hint-placeholder-count="3">
+<button onClick="{{ s.open }}" style="flex:none;width:128px;border:0;cursor:pointer;text-align:left;font:inherit;color:inherit;padding:14px;border-radius:28px;background:var(--color-accent-200);display:flex;flex-direction:column;gap:10px" style-hover="background:var(--color-accent-300)">
+<div style="width:40px;height:40px;border-radius:50%;background:var(--color-bg);display:grid;place-items:center;font-family:var(--font-heading);font-size:18px;color:var(--color-accent-700)">{{ s.initial }}</div>
+<div style="display:flex;flex-direction:column;gap:1px"><span style="font-weight:600;font-size:14px;line-height:1.25">{{ s.name }}</span><span style="font-size:12px;color:var(--color-accent-800)">{{ s.expLabel }}</span></div>
+</button>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<sc-for list="{{ chips }}" as="c" hint-placeholder-count="4">
+<button onClick="{{ c.pick }}" style="border:0;cursor:pointer;font:inherit;font-size:13px;font-weight:600;padding:8px 14px;border-radius:999px;display:flex;gap:6px;align-items:center;background:{{ c.bg }};color:{{ c.fg }}">{{ c.label }}<span style="opacity:.7;font-weight:400">{{ c.count }}</span></button>
+</sc-for>
+</div>
+
+<sc-for list="{{ groups }}" as="g" hint-placeholder-count="2">
+<div style="display:flex;flex-direction:column;gap:4px">
+<div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--color-neutral-700);padding:0 4px 4px">{{ g.label }}</div>
+<div style="background:var(--color-surface);border-radius:28px;padding:6px">
+<sc-for list="{{ g.rows }}" as="it" hint-placeholder-count="4">
+<button onClick="{{ it.open }}" style="width:100%;display:flex;align-items:center;gap:12px;padding:10px;border:0;background:transparent;cursor:pointer;font:inherit;color:inherit;border-radius:22px;text-align:left" style-hover="background:var(--color-neutral-200)">
+<div style="width:42px;height:42px;flex:none;border-radius:50%;background:{{ it.tint }};display:grid;place-items:center;font-family:var(--font-heading);font-size:17px">{{ it.initial }}</div>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.name }}</span><span style="font-size:12px;color:var(--color-neutral-700)">{{ it.sub }}</span></div>
+<span class="tag {{ it.tagCls }}" style="flex:none">{{ it.expLabel }}</span>
+</button>
+</sc-for>
+</div>
+</div>
+</sc-for>
+<sc-if value="{{ noResults }}" hint-placeholder-val="{{ false }}">
+<div style="padding:28px 8px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center">
+<div style="font-size:14px;color:var(--color-neutral-700)">Nothing matches “{{ query }}”.</div>
+<button class="btn btn-secondary" onClick="{{ goScan }}">Scan it in</button>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isScan }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;background:var(--color-neutral-900);display:flex;flex-direction:column;padding:62px 20px 110px;gap:18px;color:var(--color-neutral-100)">
+<div style="display:flex;align-items:center;justify-content:space-between">
+<button onClick="{{ goKitchen }}" aria-label="Close" style="width:44px;height:44px;border-radius:50%;border:0;background:var(--color-neutral-800);color:var(--color-neutral-100);display:grid;place-items:center;cursor:pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+<span style="font-family:var(--font-heading);font-size:20px">{{ scanTitle }}</span>
+<button onClick="{{ toggleFlash }}" aria-label="Flash" style="width:44px;height:44px;border-radius:50%;border:0;background:{{ flashBg }};color:{{ flashFg }};display:grid;place-items:center;cursor:pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86.46l1.92-6.02A1 1 0 0 0 11 14z"></path></svg></button>
+</div>
+
+<div style="display:flex;gap:4px;align-self:center;background:var(--color-neutral-800);border-radius:999px;padding:4px">
+<sc-for list="{{ scanModes }}" as="m" hint-placeholder-count="2"><button onClick="{{ m.pick }}" style="min-height:36px;padding:0 18px;border:0;border-radius:999px;cursor:pointer;font:inherit;font-size:14px;font-weight:600;background:{{ m.bg }};color:{{ m.fg }}">{{ m.label }}</button></sc-for>
+</div>
+
+<label onClick="{{ shoot }}" style="display:block;position:relative;flex:1;border:0;padding:0;cursor:pointer;border-radius:36px;overflow:hidden;background:radial-gradient(circle at 50% 45%, var(--color-neutral-700), var(--color-neutral-900) 75%)">
+<sc-if value="{{ showPhotoPick }}" hint-placeholder-val="{{ true }}"><input type="file" accept="image/*" aria-label="Take a photo of a barcode" onChange="{{ onPhoto }}" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:3"></sc-if>
+{{ camView }}
+<sc-if value="{{ showFakeItem }}" hint-placeholder-val="{{ true }}"><div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-4deg);width:190px;padding:16px 18px 10px;background:var(--color-neutral-100);border-radius:18px;display:flex;flex-direction:column;align-items:center;gap:6px;opacity:{{ labelOpacity }}">
+<div style="width:100%;height:70px;background:repeating-linear-gradient(90deg,#201e1d 0 2px,transparent 2px 4px,#201e1d 4px 7px,transparent 7px 9px,#201e1d 9px 10px,transparent 10px 13px)"></div>
+<span style="font:600 12px ui-monospace,Menlo,monospace;color:#201e1d;letter-spacing:.04em">Tap for a photo</span>
+</div></sc-if>
+<sc-if value="{{ receiptMode }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-3deg);width:170px;padding:14px 14px 10px;background:var(--color-neutral-100);border-radius:8px;display:flex;flex-direction:column;gap:3px;color:#201e1d;font:600 9px/1.3 ui-monospace,Menlo,monospace;text-align:left;opacity:{{ labelOpacity }}">
+<span style="text-align:center;font-size:10px;letter-spacing:.14em;padding-bottom:4px">{{ rcStoreCaps }}</span>
+<sc-for list="{{ rcPreview }}" as="p" hint-placeholder-count="6"><div style="display:flex;justify-content:space-between;gap:8px"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ p.name }}</span><span>{{ p.price }}</span></div></sc-for>
+<div style="display:flex;justify-content:space-between;border-top:1px dashed #201e1d;padding-top:4px;margin-top:2px"><span>TOTAL</span><span>{{ rcTotal }}</span></div>
+<div style="height:28px;margin-top:6px;background:repeating-linear-gradient(90deg,#201e1d 0 2px,transparent 2px 4px,#201e1d 4px 7px,transparent 7px 9px,#201e1d 9px 10px,transparent 10px 13px)"></div>
+<span style="text-align:center;letter-spacing:.12em">{{ rcCode }}</span>
+</div>
+</sc-if>
+<div style="position:absolute;inset:{{ frameInset }};border-radius:28px;border:3px solid {{ frameColor }};transition:border-color .2s"></div>
+<sc-if value="{{ scanning }}" hint-placeholder-val="{{ true }}">{{ scanLine }}</sc-if>
+<sc-if value="{{ found }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;left:50%;bottom:22px;transform:translateX(-50%);background:var(--color-accent-2-300);color:var(--color-accent-2-900);padding:8px 16px;border-radius:999px;font-weight:600;font-size:14px;display:flex;gap:8px;align-items:center;white-space:nowrap">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>{{ foundLabel }}</div>
+</sc-if>
+</label>
+
+<div style="text-align:center;font-size:14px;color:var(--color-neutral-400)" aria-live="polite">{{ scanHint }}</div>
+
+<sc-if value="{{ manualOpen }}" hint-placeholder-val="{{ false }}">
+<form onSubmit="{{ submitManual }}" style="display:flex;gap:8px">
+<input class="input" autoFocus placeholder="{{ manualPh }}" inputMode="numeric" value="{{ manualCode }}" onChange="{{ onManual }}" style="min-height:48px;font-size:16px;background:var(--color-neutral-800);color:var(--color-neutral-100);border-color:var(--color-neutral-700);letter-spacing:.08em">
+<button class="btn btn-primary" type="submit" style="min-height:48px;padding-inline:20px">Look up</button>
+</form>
+</sc-if>
+
+<div style="display:flex;align-items:center;justify-content:space-between">
+<button onClick="{{ toggleManual }}" style="display:flex;align-items:center;gap:8px;border:0;background:var(--color-neutral-800);color:var(--color-neutral-100);padding:12px 16px;border-radius:999px;font:inherit;font-size:14px;font-weight:600;cursor:pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"></rect><path d="M6 8h.01"></path><path d="M10 8h.01"></path><path d="M14 8h.01"></path><path d="M18 8h.01"></path><path d="M7 16h10"></path></svg>Enter code</button>
+<span style="font-size:13px;color:var(--color-neutral-400)">{{ sessionLabel }}</span>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isList }}" hint-placeholder-val="{{ false }}">
+<div class="kscroll" style="flex:1;overflow-y:auto;padding:8px 20px 24px;display:flex;flex-direction:column;gap:18px;scrollbar-width:none">
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font-size:13px;color:var(--color-neutral-700)">Groceries</div><h1 style="margin:0;font-size:36px">To buy</h1><div style="font-size:14px;color:var(--color-neutral-800);text-wrap:pretty">{{ listSummary }}</div></div>
+<form onSubmit="{{ addListItem }}" style="display:flex;gap:8px">
+<input class="input" placeholder="Add something…" value="{{ newItem }}" onChange="{{ onNewItem }}" style="min-height:44px;font-size:15px">
+<button class="btn btn-primary btn-icon" type="submit" aria-label="Add" style="width:44px;height:44px;flex:none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+</form>
+<sc-if value="{{ hasCur }}" hint-placeholder-val="{{ true }}">
+<button onClick="{{ goCurate }}" style="border:0;cursor:pointer;font:inherit;color:inherit;text-align:left;background:var(--color-accent-2-200);border-radius:28px;padding:16px;display:flex;align-items:center;gap:14px" style-hover="background:var(--color-accent-2-300)">
+<div style="width:44px;height:44px;flex:none;border-radius:50%;background:var(--color-bg);display:grid;place-items:center;color:var(--color-accent-2-700)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path></svg></div>
+<div style="flex:1;display:flex;flex-direction:column"><span style="font-family:var(--font-heading);font-size:17px;color:var(--color-accent-2-900)">{{ curHeadline }}</span><span style="font-size:13px;color:var(--color-accent-2-800)">{{ curPreview }}</span></div>
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" style="color:var(--color-accent-2-800);flex:none"><path d="m9 18 6-6-6-6"></path></svg>
+</button>
+</sc-if>
+<sc-for list="{{ aisles }}" as="a" hint-placeholder-count="2">
+<div style="display:flex;flex-direction:column;gap:4px">
+<div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--color-neutral-700);padding:0 4px 4px">{{ a.label }}</div>
+<div style="background:var(--color-surface);border-radius:28px;padding:6px">
+<sc-for list="{{ a.rows }}" as="r" hint-placeholder-count="2">
+<div style="display:flex;align-items:center;gap:12px;padding:8px 10px">
+<button onClick="{{ r.toggle }}" aria-label="Toggle" style="width:28px;height:28px;flex:none;border-radius:50%;cursor:pointer;display:grid;place-items:center;border:2px solid {{ r.ring }};background:{{ r.fill }};color:var(--color-bg)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:{{ r.checkOp }}"><path d="M20 6 9 17l-5-5"></path></svg></button>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;opacity:{{ r.op }}"><span style="font-weight:600;font-size:15px;text-decoration:{{ r.deco }}">{{ r.name }}</span><span style="font-size:12px;color:var(--color-neutral-700)">{{ r.note }}</span></div>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-for>
+<sc-if value="{{ listEmpty }}" hint-placeholder-val="{{ false }}"><div style="padding:20px;text-align:center;font-size:14px;color:var(--color-neutral-700)">All stocked up.</div></sc-if>
+<sc-if value="{{ hasDone }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;gap:8px"><button class="btn btn-primary" onClick="{{ stockDone }}" style="flex:1;min-height:44px">Put bought items away</button><button class="btn btn-secondary" onClick="{{ clearDone }}" style="min-height:44px">Clear</button></div>
+</sc-if>
+<button class="btn btn-ghost" onClick="{{ goReceipt }}" style="align-self:flex-start;font-size:14px;padding:8px 10px">Back from the shop? Scan the receipt</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ isRecipes }}" hint-placeholder-val="{{ false }}">
+<div class="kscroll" style="flex:1;overflow-y:auto;padding:8px 20px 24px;display:flex;flex-direction:column;gap:18px;scrollbar-width:none">
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font-size:13px;color:var(--color-neutral-700)">Recipes</div><h1 style="margin:0;font-size:36px">Cook from home</h1><div style="font-size:14px;color:var(--color-neutral-800);text-wrap:pretty">{{ recipeSummary }}</div></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<sc-for list="{{ recipeChips }}" as="c" hint-placeholder-count="3"><button onClick="{{ c.pick }}" style="border:0;cursor:pointer;font:inherit;font-size:13px;font-weight:600;padding:8px 14px;border-radius:999px;display:flex;gap:6px;align-items:center;background:{{ c.bg }};color:{{ c.fg }}">{{ c.label }}<span style="opacity:.7;font-weight:400">{{ c.count }}</span></button></sc-for>
+</div>
+<sc-for list="{{ recipes }}" as="r" hint-placeholder-count="4">
+<button onClick="{{ r.open }}" style="border:0;cursor:pointer;font:inherit;color:inherit;text-align:left;background:var(--color-surface);border-radius:28px;padding:16px;display:flex;flex-direction:column;gap:12px" style-hover="background:var(--color-neutral-300)">
+<div style="display:flex;align-items:center;gap:14px">
+<div style="width:52px;height:52px;flex:none;border-radius:50%;background:{{ r.tint }};display:grid;place-items:center;font-family:var(--font-heading);font-size:22px">{{ r.initial }}</div>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="font-family:var(--font-heading);font-size:18px;line-height:1.2">{{ r.name }}</span><span style="font-size:12px;color:var(--color-neutral-700)">{{ r.meta }}</span></div>
+</div>
+<div style="display:flex;gap:6px;flex-wrap:wrap">
+<span class="tag {{ r.haveCls }}">{{ r.haveLabel }}</span>
+<sc-if value="{{ r.usesUp }}" hint-placeholder-val="{{ false }}"><span class="tag tag-accent">{{ r.usesUp }}</span></sc-if>
+<sc-if value="{{ r.planned }}" hint-placeholder-val="{{ false }}"><span class="tag tag-outline">Planned</span></sc-if>
+</div>
+<div style="height:6px;border-radius:999px;background:var(--color-neutral-300);overflow:hidden"><div style="height:100%;border-radius:999px;background:var(--color-accent-2-500);width:{{ r.pct }}"></div></div>
+</button>
+</sc-for>
+<sc-if value="{{ noRecipes }}" hint-placeholder-val="{{ false }}"><div style="padding:20px;text-align:center;font-size:14px;color:var(--color-neutral-700)">Nothing fits this filter yet — try “All”.</div></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isCurator }}" hint-placeholder-val="{{ false }}">
+<div class="kscroll" style="flex:1;overflow-y:auto;padding:8px 20px 24px;display:flex;flex-direction:column;gap:18px;scrollbar-width:none">
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font-size:13px;color:var(--color-neutral-700)">Curator</div><h1 style="margin:0;font-size:36px">Your next shop</h1><div style="font-size:14px;color:var(--color-neutral-800);text-wrap:pretty">Built from what’s running out, what’s about to spoil, the meals you’ve planned and what you usually buy.</div></div>
+<div class="field"><label>Shopping for the next</label>
+<div style="display:flex;gap:8px">
+<sc-for list="{{ horizons }}" as="h" hint-placeholder-count="3">
+<button onClick="{{ h.pick }}" style="flex:1;min-height:44px;border-radius:999px;cursor:pointer;font:inherit;font-size:14px;font-weight:600;border:1.5px solid {{ h.border }};background:{{ h.bg }};color:{{ h.fg }}">{{ h.label }}</button>
+</sc-for>
+</div></div>
+<div class="field"><label>Planned meals</label>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+<sc-for list="{{ plannedChips }}" as="p" hint-placeholder-count="1">
+<div style="display:flex;align-items:center;gap:4px;padding:4px 4px 4px 14px;border-radius:999px;background:var(--color-accent-2-200);color:var(--color-accent-2-900);font-size:13px;font-weight:600">{{ p.name }}<button onClick="{{ p.remove }}" aria-label="Remove" style="width:28px;height:28px;border-radius:50%;border:0;background:transparent;cursor:pointer;display:grid;place-items:center;color:inherit" style-hover="background:var(--color-accent-2-300)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button></div>
+</sc-for>
+<button class="btn btn-ghost" onClick="{{ goRecipes }}" style="font-size:14px;padding:8px 10px">+ Plan a recipe</button>
+</div></div>
+<sc-for list="{{ curGroups }}" as="g" hint-placeholder-count="3">
+<div style="display:flex;flex-direction:column;gap:4px">
+<div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 4px 4px"><span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--color-neutral-700)">{{ g.title }}</span><span style="font-size:12px;color:var(--color-neutral-600)">{{ g.count }}</span></div>
+<div style="background:var(--color-surface);border-radius:28px;padding:6px">
+<sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="2">
+<div style="display:flex;align-items:center;gap:12px;padding:8px 10px">
+<button onClick="{{ r.toggle }}" aria-label="Toggle" style="width:28px;height:28px;flex:none;border-radius:50%;cursor:pointer;display:grid;place-items:center;border:2px solid {{ r.ring }};background:{{ r.fill }};color:var(--color-bg)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:{{ r.checkOp }}"><path d="M20 6 9 17l-5-5"></path></svg></button>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;opacity:{{ r.op }}"><span style="font-weight:600;font-size:15px">{{ r.name }}</span><span style="font-size:12px;color:var(--color-neutral-700)">{{ r.reason }}</span></div>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-for>
+<sc-if value="{{ curEmpty }}" hint-placeholder-val="{{ false }}"><div style="padding:20px;text-align:center;font-size:14px;color:var(--color-neutral-700)">Nothing to suggest — you’re well stocked.</div></sc-if>
+<sc-if value="{{ hasCur }}" hint-placeholder-val="{{ true }}">
+<div style="position:sticky;bottom:-24px;margin:0 -20px -24px;padding:12px 20px 20px;background:var(--color-bg)">
+<button class="btn btn-primary" onClick="{{ addCurated }}" disabled="{{ curNoneSel }}" style="width:100%;min-height:52px;font-size:17px">{{ curCta }}</button>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<div style="height:calc(70px + max(22px, env(safe-area-inset-bottom)));flex:none;margin-top:auto;position:relative;z-index:4;display:grid;grid-template-columns:repeat(5,1fr);align-items:start;padding:10px 8px 0;background:var(--color-bg);border-top:1px solid var(--color-divider)">
+<button onClick="{{ goKitchen }}" style="position:relative;border:0;background:transparent;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;font:inherit;font-size:11px;font-weight:600;padding:6px 0;color:{{ tabKitchen }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>Kitchen</button>
+<button onClick="{{ goRecipes }}" style="position:relative;border:0;background:transparent;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;font:inherit;font-size:11px;font-weight:600;padding:6px 0;color:{{ tabRecipes }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21a1 1 0 0 0 1-1v-5.35c0-.457.316-.844.727-1.041a4 4 0 0 0-2.134-7.589 5 5 0 0 0-9.186 0 4 4 0 0 0-2.134 7.588c.411.198.727.585.727 1.041V20a1 1 0 0 0 1 1Z"></path><path d="M6 17h12"></path></svg>Recipes</button>
+<button onClick="{{ goScan }}" aria-label="Scan" style="justify-self:center;width:66px;height:66px;margin-top:-30px;border-radius:50%;border:5px solid var(--color-bg);background:var(--color-accent);color:var(--color-bg);display:grid;place-items:center;cursor:pointer;box-shadow:var(--shadow-md)" style-hover="background:var(--color-accent-600)" style-active="background:var(--color-accent-700)"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M8 7v10"></path><path d="M12 7v10"></path><path d="M17 7v10"></path></svg></button>
+<button onClick="{{ goList }}" style="position:relative;border:0;background:transparent;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;font:inherit;font-size:11px;font-weight:600;padding:6px 0;color:{{ tabList }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 2 2 4-4"></path><path d="m3 7 2 2 4-4"></path><path d="M13 6h8"></path><path d="M13 12h8"></path><path d="M13 18h8"></path></svg>Groceries<sc-if value="{{ hasListCount }}" hint-placeholder-val="{{ true }}"><span style="position:absolute;top:0;right:8px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--color-accent);color:var(--color-bg);font-size:11px;display:grid;place-items:center">{{ listCount }}</span></sc-if></button>
+<button onClick="{{ goCurate }}" style="position:relative;border:0;background:transparent;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;font:inherit;font-size:11px;font-weight:600;padding:6px 0;color:{{ tabCurator }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path></svg>Curator</button>
+</div>
+
+<sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;left:20px;right:20px;bottom:108px;z-index:8;background:var(--color-neutral-900);color:var(--color-neutral-100);border-radius:999px;padding:12px 18px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:10px;box-shadow:var(--shadow-lg)">
+<div style="width:22px;height:22px;flex:none;border-radius:50%;background:var(--color-accent-2-400);color:var(--color-accent-2-900);display:grid;place-items:center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></div>{{ toast }}</div>
+</sc-if>
+
+<sc-if value="{{ draftOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;z-index:10;background:color-mix(in srgb, var(--color-neutral-900) 50%, transparent);display:flex;flex-direction:column;justify-content:flex-end">
+<div style="background:var(--color-bg);border-radius:36px 36px 44px 44px;padding:12px 22px 30px;display:flex;flex-direction:column;gap:16px;animation:kup .28s ease-out">
+<div style="width:40px;height:5px;border-radius:999px;background:var(--color-neutral-400);align-self:center"></div>
+<div style="display:flex;align-items:flex-start;gap:12px">
+<div style="flex:1;display:flex;flex-direction:column;gap:2px">
+<span class="card-kicker" style="color:var(--color-accent-700)">{{ draftKicker }}</span>
+<h3 style="margin:0;font-size:24px">{{ draftTitle }}</h3>
+</div>
+<button onClick="{{ closeDraft }}" class="btn btn-secondary btn-icon" aria-label="Cancel" style="width:40px;height:40px;flex:none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+</div>
+<sc-if value="{{ draftUnknown }}" hint-placeholder-val="{{ false }}">
+<div style="background:var(--color-accent-100);color:var(--color-accent-800);border-radius:20px;padding:10px 14px;font-size:13px">New barcode. Name it once — next time it fills in by itself.</div>
+</sc-if>
+<div style="display:grid;grid-template-columns:3fr 2fr;gap:10px">
+<div class="field"><label>Product</label><input class="input" value="{{ draftName }}" onChange="{{ onDraftName }}" placeholder="e.g. Almond butter" style="min-height:44px;font-size:15px"></div>
+<div class="field"><label>Brand</label><input class="input" value="{{ draftBrand }}" onChange="{{ onDraftBrand }}" placeholder="Optional" style="min-height:44px;font-size:15px"></div>
+</div>
+<div class="field"><label>Where does it go?</label>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+<sc-for list="{{ draftLocs }}" as="o" hint-placeholder-count="3">
+<button onClick="{{ o.pick }}" style="min-height:44px;border-radius:999px;cursor:pointer;font:inherit;font-size:14px;font-weight:600;border:1.5px solid {{ o.border }};background:{{ o.bg }};color:{{ o.fg }}">{{ o.label }}</button>
+</sc-for>
+</div></div>
+<div style="display:flex;align-items:flex-end;gap:16px">
+<div class="field" style="flex:none"><label>How many</label>
+<div style="display:flex;align-items:center;gap:4px;background:var(--color-surface);border-radius:999px;padding:4px">
+<button onClick="{{ draftDec }}" aria-label="Fewer" style="width:38px;height:38px;border-radius:50%;border:0;background:var(--color-bg);cursor:pointer;display:grid;place-items:center;color:var(--color-text)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round"><path d="M5 12h14"></path></svg></button>
+<span style="min-width:30px;text-align:center;font-family:var(--font-heading);font-size:20px">{{ draftQty }}</span>
+<button onClick="{{ draftInc }}" aria-label="More" style="width:38px;height:38px;border-radius:50%;border:0;background:var(--color-bg);cursor:pointer;display:grid;place-items:center;color:var(--color-text)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+</div></div>
+<sc-if value="{{ draftMerge }}" hint-placeholder-val="{{ false }}"><div style="flex:1;font-size:13px;color:var(--color-accent-2-800);padding-bottom:12px">{{ draftMerge }}</div></sc-if>
+</div>
+<div class="field"><label>Best before · {{ draftExpDate }}</label>
+<div style="display:flex;gap:6px;flex-wrap:wrap">
+<sc-for list="{{ draftExps }}" as="e" hint-placeholder-count="6">
+<button onClick="{{ e.pick }}" style="padding:8px 13px;border-radius:999px;cursor:pointer;font:inherit;font-size:13px;font-weight:600;border:1.5px solid {{ e.border }};background:{{ e.bg }};color:{{ e.fg }}">{{ e.label }}</button>
+</sc-for>
+</div></div>
+<button class="btn btn-primary" onClick="{{ saveDraft }}" disabled="{{ draftInvalid }}" style="min-height:52px;font-size:17px;width:100%">{{ draftCta }}</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ receiptOpen }}" hint-placeholder-val="{{ false }}">
+<div onClick="{{ closeReceipt }}" style="position:absolute;inset:0;z-index:10;background:color-mix(in srgb, var(--color-neutral-900) 50%, transparent);display:flex;flex-direction:column;justify-content:flex-end">
+<div onClick="{{ stop }}" class="kscroll" style="max-height:88%;overflow-y:auto;scrollbar-width:none;background:var(--color-bg);border-radius:36px 36px 44px 44px;padding:12px 22px 30px;display:flex;flex-direction:column;gap:16px;animation:kup .28s ease-out">
+<div style="width:40px;height:5px;flex:none;border-radius:999px;background:var(--color-neutral-400);align-self:center"></div>
+<div style="display:flex;align-items:flex-start;gap:12px">
+<div style="flex:1;display:flex;flex-direction:column;gap:2px">
+<span class="card-kicker" style="color:var(--color-accent-700)">{{ rcKicker }}</span>
+<h3 style="margin:0;font-size:24px">{{ rcTitle }}</h3>
+</div>
+<button onClick="{{ closeReceipt }}" class="btn btn-secondary btn-icon" aria-label="Cancel" style="width:40px;height:40px;flex:none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+</div>
+<div style="font-size:13px;color:var(--color-neutral-700);margin-top:-6px">Untick anything that isn’t staying in the kitchen. Tap a place to move it.</div>
+<div style="background:var(--color-surface);border-radius:28px;padding:6px">
+<sc-for list="{{ rcRows }}" as="r" hint-placeholder-count="6">
+<div style="display:flex;align-items:center;gap:12px;padding:8px 10px">
+<button onClick="{{ r.toggle }}" aria-label="Include" style="width:28px;height:28px;flex:none;border-radius:50%;cursor:pointer;display:grid;place-items:center;border:2px solid {{ r.ring }};background:{{ r.fill }};color:var(--color-bg)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:{{ r.checkOp }}"><path d="M20 6 9 17l-5-5"></path></svg></button>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;opacity:{{ r.op }}"><span style="font-weight:600;font-size:15px">{{ r.name }}</span><span style="font-size:12px;color:var(--color-neutral-700)">{{ r.sub }}</span></div>
+<sc-if value="{{ r.on }}" hint-placeholder-val="{{ true }}"><button onClick="{{ r.cycle }}" style="flex:none;min-height:32px;padding:0 12px;border-radius:999px;border:1.5px solid var(--color-divider);background:var(--color-bg);cursor:pointer;font:inherit;font-size:12px;font-weight:600;color:var(--color-text)">{{ r.locLabel }}</button></sc-if>
+</div>
+</sc-for>
+</div>
+<sc-if value="{{ rcListNote }}" hint-placeholder-val="{{ false }}"><div style="background:var(--color-accent-2-200);color:var(--color-accent-2-900);border-radius:20px;padding:10px 14px;font-size:13px">{{ rcListNote }}</div></sc-if>
+<button class="btn btn-primary" onClick="{{ saveReceipt }}" disabled="{{ rcNone }}" style="min-height:52px;font-size:17px;width:100%;flex:none">{{ rcCta }}</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ itemOpen }}" hint-placeholder-val="{{ false }}">
+<div onClick="{{ closeItem }}" style="position:absolute;inset:0;z-index:10;background:color-mix(in srgb, var(--color-neutral-900) 50%, transparent);display:flex;flex-direction:column;justify-content:flex-end">
+<div onClick="{{ stop }}" style="background:var(--color-bg);border-radius:36px 36px 44px 44px;padding:12px 22px 30px;display:flex;flex-direction:column;gap:18px;animation:kup .28s ease-out">
+<div style="width:40px;height:5px;border-radius:999px;background:var(--color-neutral-400);align-self:center"></div>
+<div style="display:flex;align-items:center;gap:14px">
+<div style="width:60px;height:60px;flex:none;border-radius:50%;background:{{ sel.tint }};display:grid;place-items:center;font-family:var(--font-heading);font-size:26px">{{ sel.initial }}</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:4px">
+<h3 style="margin:0;font-size:24px">{{ sel.name }}</h3>
+<div style="display:flex;gap:6px;align-items:center;font-size:13px;color:var(--color-neutral-700)">{{ sel.brand }}<span class="tag {{ sel.tagCls }}">{{ sel.expLong }}</span></div>
+</div>
+</div>
+<div style="display:flex;align-items:center;justify-content:space-between;background:var(--color-surface);border-radius:28px;padding:10px 10px 10px 20px">
+<div style="display:flex;flex-direction:column"><span style="font-size:12px;color:var(--color-neutral-700)">At home</span><span style="font-family:var(--font-heading);font-size:26px;line-height:1.1">{{ sel.qty }} <span style="font-family:var(--font-body);font-size:14px">{{ sel.unit }}</span></span></div>
+<div style="display:flex;gap:8px">
+<button onClick="{{ selDec }}" aria-label="Use one" style="height:48px;padding:0 16px;border-radius:999px;border:0;background:var(--color-bg);cursor:pointer;font:inherit;font-weight:600;font-size:14px;display:flex;align-items:center;gap:6px;color:var(--color-text)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round"><path d="M5 12h14"></path></svg>Used one</button>
+<button onClick="{{ selInc }}" aria-label="Add one" style="width:48px;height:48px;border-radius:50%;border:0;background:var(--color-bg);cursor:pointer;display:grid;place-items:center;color:var(--color-text)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+</div>
+</div>
+<div class="field"><label>Stored in</label>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+<sc-for list="{{ selLocs }}" as="o" hint-placeholder-count="3">
+<button onClick="{{ o.pick }}" style="min-height:44px;border-radius:999px;cursor:pointer;font:inherit;font-size:14px;font-weight:600;border:1.5px solid {{ o.border }};background:{{ o.bg }};color:{{ o.fg }}">{{ o.label }}</button>
+</sc-for>
+</div></div>
+<div style="display:flex;gap:8px">
+<button class="btn btn-secondary" onClick="{{ finishSel }}" style="flex:1;min-height:50px;font-size:15px">Finished — add to list</button>
+<button class="btn btn-primary" onClick="{{ closeItem }}" style="min-height:50px;font-size:15px;padding-inline:24px">Done</button>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ recipeOpen }}" hint-placeholder-val="{{ false }}">
+<div onClick="{{ closeRecipe }}" style="position:absolute;inset:0;z-index:10;background:color-mix(in srgb, var(--color-neutral-900) 50%, transparent);display:flex;flex-direction:column;justify-content:flex-end">
+<div onClick="{{ stop }}" class="kscroll" style="max-height:88%;overflow-y:auto;scrollbar-width:none;background:var(--color-bg);border-radius:36px 36px 44px 44px;padding:12px 22px 30px;display:flex;flex-direction:column;gap:18px;animation:kup .28s ease-out">
+<div style="width:40px;height:5px;flex:none;border-radius:999px;background:var(--color-neutral-400);align-self:center"></div>
+<div style="display:flex;align-items:center;gap:14px">
+<div style="width:60px;height:60px;flex:none;border-radius:50%;background:{{ rec.tint }};display:grid;place-items:center;font-family:var(--font-heading);font-size:26px">{{ rec.initial }}</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:2px"><h3 style="margin:0;font-size:23px">{{ rec.name }}</h3><span style="font-size:13px;color:var(--color-neutral-700)">{{ rec.meta }}</span></div>
+</div>
+<sc-if value="{{ rec.usesUp }}" hint-placeholder-val="{{ false }}"><div style="background:var(--color-accent-100);color:var(--color-accent-800);border-radius:20px;padding:10px 14px;font-size:13px;font-weight:600">{{ rec.usesUp }} before it goes off</div></sc-if>
+<div class="field"><label>Ingredients · {{ rec.haveCount }}</label>
+<div style="background:var(--color-surface);border-radius:28px;padding:6px">
+<sc-for list="{{ rec.ingRows }}" as="g" hint-placeholder-count="5">
+<div style="display:flex;align-items:center;gap:12px;padding:8px 10px">
+<div style="width:24px;height:24px;flex:none;border-radius:50%;display:grid;place-items:center;border:2px solid {{ g.ring }};background:{{ g.fill }};color:var(--color-bg)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:{{ g.checkOp }}"><path d="M20 6 9 17l-5-5"></path></svg></div>
+<span style="flex:1;font-size:15px;font-weight:600">{{ g.name }}</span>
+<span style="font-size:12px;font-weight:600;color:{{ g.noteColor }}">{{ g.note }}</span>
+</div>
+</sc-for>
+</div></div>
+<div class="field"><label>Method</label>
+<div style="display:flex;flex-direction:column;gap:10px">
+<sc-for list="{{ rec.stepRows }}" as="st" hint-placeholder-count="3">
+<div style="display:flex;gap:12px;align-items:flex-start"><span style="width:26px;height:26px;flex:none;border-radius:50%;background:var(--color-accent-200);color:var(--color-accent-800);display:grid;place-items:center;font-family:var(--font-heading);font-size:13px">{{ st.n }}</span><span style="font-size:14px;line-height:1.5;padding-top:2px">{{ st.text }}</span></div>
+</sc-for>
+</div></div>
+<sc-if value="{{ rec.hasMissing }}" hint-placeholder-val="{{ false }}">
+<button class="btn btn-secondary" onClick="{{ addMissing }}" style="width:100%;min-height:48px;font-size:15px">{{ rec.missingCta }}</button>
+</sc-if>
+<div style="display:flex;gap:8px">
+<button class="btn btn-secondary" onClick="{{ togglePlan }}" style="flex:1;min-height:50px;font-size:15px">{{ rec.planLabel }}</button>
+<button class="btn btn-primary" onClick="{{ cooked }}" disabled="{{ rec.cantCook }}" style="flex:1;min-height:50px;font-size:15px">Cooked it</button>
+</div>
+</div>
+</div>
+</sc-if>
+
+
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:&quot;100%&quot;,&quot;height&quot;:&quot;960px&quot;},&quot;continuousScan&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Scanning&quot;},&quot;soonDays&quot;:{&quot;editor&quot;:&quot;range&quot;,&quot;default&quot;:3,&quot;min&quot;:1,&quot;max&quot;:7,&quot;step&quot;:1,&quot;unit&quot;:&quot;days&quot;,&quot;tsType&quot;:&quot;number&quot;,&quot;section&quot;:&quot;Kitchen&quot;},&quot;startScreen&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;kitchen&quot;,&quot;recipes&quot;,&quot;scan&quot;,&quot;list&quot;,&quot;curator&quot;],&quot;default&quot;:&quot;kitchen&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Kitchen&quot;}}">
+const DAY = 86400000;
+const TODAY = new Date(2026, 11, 6);
+const LOCS = [['fridge', 'Fridge'], ['freezer', 'Freezer'], ['pantry', 'Pantry']];
+const TINT = { dairy: 'var(--color-neutral-200)', produce: 'var(--color-accent-2-200)', meat: 'var(--color-accent-200)', bakery: 'var(--color-accent-100)', frozen: 'var(--color-accent-2-100)', dry: 'var(--color-neutral-300)', drinks: 'var(--color-accent-2-300)' };
+const RTINTS = ['var(--color-accent-2-200)', 'var(--color-accent-200)', 'var(--color-neutral-200)', 'var(--color-accent-2-300)', 'var(--color-accent-100)'];
+const EXP_OPTS = [[3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month'], [180, '6 months'], [365, '1 year'], [null, 'No date']];
+const DB = {
+  '0070470003023': { name: 'Salted Butter', brand: 'Meadowgold', cat: 'dairy', loc: 'fridge', days: 30, unit: 'block' },
+  '0012000161155': { name: 'Oat Milk', brand: 'Groves', cat: 'dairy', loc: 'fridge', days: 7, unit: 'carton' },
+  '4006381333931': null,
+  '0073410013502': { name: 'Frozen Berries', brand: 'Northfield', cat: 'frozen', loc: 'freezer', days: 180, unit: 'bag' },
+  '0041196910759': { name: 'Crushed Tomatoes', brand: 'Rossa', cat: 'dry', loc: 'pantry', days: 365, unit: 'cans' },
+  '5000112637922': { name: 'Sparkling Water', brand: 'Fizzwell', cat: 'drinks', loc: 'pantry', days: 365, unit: 'bottles' },
+};
+const CODES = Object.keys(DB);
+const rl = (name, qty, unit, cat, loc, exp, price, skip) => ({ name, qty, unit, cat, loc, exp, price, skip: !!skip });
+const RECEIPT = { store: 'Greenway Market', when: 'Today 17:42', code: '0412 7781 22', lines: [
+  rl('Bananas', 6, 'bananas', 'produce', 'pantry', 5, 1.20),
+  rl('Whole Milk', 2, 'cartons', 'dairy', 'fridge', 7, 2.30),
+  rl('Parmesan', 1, 'wedge', 'dairy', 'fridge', 30, 3.75),
+  rl('Lemons', 4, 'lemons', 'produce', 'fridge', 14, 1.60),
+  rl('Sourdough Loaf', 1, 'loaf', 'bakery', 'pantry', 3, 3.40),
+  rl('Free-range Eggs', 12, 'eggs', 'dairy', 'fridge', 21, 3.10),
+  rl('Onion', 3, 'onions', 'produce', 'pantry', 21, 0.95),
+  rl('Garlic', 1, 'bulb', 'produce', 'pantry', 30, 0.45),
+  rl('Chicken Stock', 1, 'carton', 'dry', 'pantry', 365, 1.85),
+  rl('Basmati Rice', 1, 'bag', 'dry', 'pantry', 365, 2.20),
+  rl('Dish Soap', 1, 'bottle', 'other', null, null, 1.50, true),
+] };
+const money = (n) => '£' + n.toFixed(2);
+const RC_TOTAL = RECEIPT.lines.reduce((a, l) => a + l.price, 0);
+let uid = 100;
+const MISE_KEY = 'mise.kitchen.v1';
+const mk = (name, brand, qty, unit, loc, exp, cat) => ({ id: ++uid, name, brand, qty, unit, loc, exp, cat });
+const ITEMS = [
+  mk('Whole Milk', 'Alpine Farms', 1, 'carton', 'fridge', 2, 'dairy'),
+  mk('Greek Yogurt', 'Kalos', 2, 'tubs', 'fridge', 1, 'dairy'),
+  mk('Baby Spinach', 'Green Row', 1, 'bag', 'fridge', 0, 'produce'),
+  mk('Free-range Eggs', 'Hillside', 8, 'eggs', 'fridge', 12, 'dairy'),
+  mk('Mature Cheddar', 'Coombe', 1, 'block', 'fridge', 21, 'dairy'),
+  mk('Chicken Thighs', 'Brookfield', 1, 'pack', 'fridge', 3, 'meat'),
+  mk('Garden Peas', 'Northfield', 2, 'bags', 'freezer', 120, 'frozen'),
+  mk('Sourdough Loaf', 'Crumb & Co', 1, 'loaf', 'freezer', 40, 'bakery'),
+  mk('Vanilla Ice Cream', 'Dairy Lane', 1, 'tub', 'freezer', 90, 'frozen'),
+  mk('Arborio Rice', 'Riso Bello', 1, 'bag', 'pantry', 300, 'dry'),
+  mk('Crushed Tomatoes', 'Rossa', 3, 'cans', 'pantry', 400, 'dry'),
+  mk('Olive Oil', 'Terra Verde', 1, 'bottle', 'pantry', 200, 'dry'),
+  mk('Rolled Oats', 'Hearth', 1, 'bag', 'pantry', 150, 'dry'),
+  mk('Rigatoni', 'Pastaio', 2, 'packs', 'pantry', 365, 'dry'),
+  mk('Ground Coffee', 'Ember', 1, 'bag', 'pantry', 30, 'dry'),
+];
+const AISLES = [['produce', 'Produce'], ['dairy', 'Dairy & eggs'], ['meat', 'Meat'], ['bakery', 'Bakery'], ['frozen', 'Frozen'], ['dry', 'Pantry'], ['drinks', 'Drinks'], ['other', 'Household & other']];
+const KW = [['dairy', ['milk', 'yogurt', 'parmesan', 'butter', 'cheddar', 'cheese', 'egg', 'cream']], ['produce', ['banana', 'spinach', 'onion', 'garlic', 'lemon', 'lime', 'apple', 'potato', 'carrot', 'herb', 'basil', 'avocado']], ['meat', ['chicken', 'beef', 'salmon', 'bacon', 'mince']], ['bakery', ['bread', 'sourdough', 'loaf', 'bagel']], ['frozen', ['frozen', 'peas', 'ice cream']], ['dry', ['rice', 'pasta', 'rigatoni', 'oats', 'oil', 'honey', 'stock', 'chilli', 'coffee', 'flour', 'tomatoes', 'beans', 'lentils']]];
+const aisleOf = (name, cat) => {
+  if (cat && AISLES.some(a => a[0] === cat)) return cat;
+  const n = name.toLowerCase();
+  for (const [k, ws] of KW) if (ws.some(w => n.includes(w))) return k;
+  return 'other';
+};
+const RECIPES = [
+  { id: 'frit', name: 'Spinach & Cheddar Frittata', time: 25, serves: 2, ing: ['Free-range Eggs', 'Baby Spinach', 'Mature Cheddar', 'Whole Milk', 'Olive Oil'], steps: ['Wilt the spinach in a splash of oil in an ovenproof pan.', 'Whisk the eggs with milk and most of the grated cheddar, then pour over.', 'Cook gently for 8 minutes, scatter the rest of the cheese and finish under the grill.'] },
+  { id: 'risotto', name: 'Pea & Spinach Risotto', time: 35, serves: 2, ing: ['Arborio Rice', 'Garden Peas', 'Baby Spinach', 'Parmesan', 'Onion', 'Olive Oil'], steps: ['Soften the onion in oil, then toast the rice for a minute.', 'Add hot water or stock a ladle at a time, stirring, for 18 minutes.', 'Stir in peas and spinach, then beat in grated parmesan off the heat.'] },
+  { id: 'arrab', name: 'Rigatoni Arrabbiata', time: 20, serves: 2, ing: ['Rigatoni', 'Crushed Tomatoes', 'Olive Oil', 'Garlic', 'Chilli Flakes'], steps: ['Boil the rigatoni in well-salted water.', 'Fry sliced garlic and chilli in oil, add tomatoes and simmer 10 minutes.', 'Toss the pasta through the sauce with a little cooking water.'] },
+  { id: 'tray', name: 'Tray-baked Chicken & Tomatoes', time: 45, serves: 3, ing: ['Chicken Thighs', 'Crushed Tomatoes', 'Olive Oil', 'Garlic', 'Sourdough Loaf'], steps: ['Heat the oven to 200°C. Season the chicken and nestle into the tomatoes.', 'Add smashed garlic and oil, then roast for 35 minutes.', 'Serve with torn sourdough to mop up the juices.'] },
+  { id: 'oats', name: 'Overnight Oats', time: 5, serves: 1, ing: ['Rolled Oats', 'Greek Yogurt', 'Whole Milk', 'Bananas', 'Honey'], steps: ['Stir oats, yogurt and milk together in a jar.', 'Leave in the fridge overnight.', 'Top with sliced banana and a drizzle of honey.'] },
+  { id: 'rarebit', name: 'Cheddar Rarebit & Eggs', time: 15, serves: 2, ing: ['Sourdough Loaf', 'Mature Cheddar', 'Free-range Eggs', 'Whole Milk'], steps: ['Toast thick slices of sourdough.', 'Melt grated cheddar with a splash of milk into a thick paste.', 'Spread on the toast, grill until bubbling and top with a fried egg.'] },
+  { id: 'aff', name: 'Affogato', time: 5, serves: 2, ing: ['Vanilla Ice Cream', 'Ground Coffee'], steps: ['Brew a small, strong pot of coffee.', 'Scoop ice cream into cups.', 'Pour the hot coffee over and eat straight away.'] },
+  { id: 'pilaf', name: 'Chicken & Pea Pilaf', time: 40, serves: 3, ing: ['Chicken Thighs', 'Basmati Rice', 'Garden Peas', 'Onion', 'Chicken Stock'], steps: ['Brown the chicken, then soften the onion in the same pan.', 'Add rice and stock, cover and cook on low for 15 minutes.', 'Fold in the peas and rest for 5 minutes before serving.'] },
+];
+const HABITS = [{ name: 'Bananas', every: 5, last: 6 }, { name: 'Sourdough Loaf', every: 7, last: 5 }, { name: 'Lemons', every: 10, last: 4 }, { name: 'Free-range Eggs', every: 7, last: 6 }, { name: 'Whole Milk', every: 4, last: 3 }];
+const GROUPS = [['spoil', 'Replace before it spoils'], ['low', 'Running out'], ['plan', 'For your planned meals'], ['habit', 'You usually buy']];
+const fmtDate = (d) => {
+  const dt = new Date(TODAY.getTime() + d * DAY);
+  return d > 200 ? dt.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+};
+const expShort = (d) => d == null ? 'No date' : d < 0 ? 'Expired' : d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : d <= 6 ? d + ' days' : fmtDate(d);
+const pill = (on) => on
+  ? { bg: 'var(--color-accent)', fg: 'var(--color-bg)', border: 'var(--color-accent)' }
+  : { bg: 'transparent', fg: 'var(--color-text)', border: 'var(--color-divider)' };
+const tick = (on) => ({ ring: on ? 'var(--color-accent-2-600)' : 'var(--color-neutral-500)', fill: on ? 'var(--color-accent-2-600)' : 'transparent', checkOp: on ? 1 : 0 });
+const lc = (s) => s.toLowerCase();
+
+// Real barcode reading: the browser's own detector where there is one, else the bundled ZXing library.
+let zxLoad = null;
+const loadZX = () => zxLoad || (zxLoad = new Promise((res, rej) => {
+  if (window.ZXing) return res(window.ZXing);
+  const sc = document.createElement('script');
+  sc.src = 'vendor/zxing-0.21.3.min.js';
+  sc.onload = () => window.ZXing ? res(window.ZXing) : rej(new Error('zxing'));
+  sc.onerror = () => { zxLoad = null; rej(new Error('zxing')); };
+  document.head.appendChild(sc);
+}));
+let detectorP = null;
+const getDetector = () => detectorP || (detectorP = (async () => {
+  if ('BarcodeDetector' in window) {
+    try {
+      const have = await window.BarcodeDetector.getSupportedFormats();
+      const want = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'].filter(f => have.includes(f));
+      if (want.length) {
+        const bd = new window.BarcodeDetector({ formats: want });
+        return async (src) => { const r = await bd.detect(src); return r.length ? r[0].rawValue : null; };
+      }
+    } catch (e) {}
+  }
+  const Z = await loadZX();
+  const hints = new Map();
+  hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.CODE_39, Z.BarcodeFormat.ITF]);
+  hints.set(Z.DecodeHintType.TRY_HARDER, true);
+  const reader = new Z.MultiFormatReader();
+  reader.setHints(hints);
+  const cv = document.createElement('canvas');
+  return async (src) => {
+    const w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height;
+    if (!w || !h) return null;
+    const k = Math.min(1, 1280 / Math.max(w, h));
+    cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+    cv.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, cv.width, cv.height);
+    try { return reader.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))).getText(); }
+    catch (e) { return null; }
+  };
+})().catch((e) => { detectorP = null; throw e; }));
+// Open Food Facts categories → this app's shelves and a rough shelf life in days.
+const offPlace = (tags) => {
+  const t = (tags || []).join(' ');
+  if (/frozen/.test(t)) return ['frozen', 'freezer', 180];
+  if (/meat|poultr|fish|seafood|sausage/.test(t)) return ['meat', 'fridge', 3];
+  if (/dair|milk|cheese|yogurt|yoghurt|butter|cream|egg/.test(t)) return ['dairy', 'fridge', 14];
+  if (/fresh|fruit|vegetable|salad/.test(t)) return ['produce', 'fridge', 7];
+  if (/bread|bakery|pastr|cake/.test(t)) return ['bakery', 'pantry', 7];
+  if (/beverage|drink|water|juice|soda|coffee|tea|beer|wine/.test(t)) return ['drinks', 'pantry', 365];
+  return ['dry', 'pantry', 180];
+};
+const fetchProduct = async (code) => {
+  const ctl = new AbortController();
+  const tm = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch('https://world.openfoodfacts.org/api/v2/product/' + encodeURIComponent(code) + '.json?fields=product_name,product_name_en,generic_name,brands,categories_tags', { signal: ctl.signal });
+    if (r.status === 404) return { ok: true, p: null };
+    if (!r.ok) return { ok: false };
+    const j = await r.json();
+    const pr = j && j.status === 1 ? j.product : null;
+    const name = pr && (pr.product_name_en || pr.product_name || pr.generic_name || '').trim();
+    if (!name) return { ok: true, p: null };
+    const [cat, loc, days] = offPlace(pr.categories_tags);
+    return { ok: true, p: { name, brand: (pr.brands || '').split(',')[0].trim(), cat, loc, days, unit: 'item' } };
+  } catch (e) { return { ok: false }; }
+  finally { clearTimeout(tm); }
+};
+
+let SAVED = {};
+try { SAVED = JSON.parse(localStorage.getItem(MISE_KEY) || '{}') || {}; } catch (e) { SAVED = {}; }
+if (SAVED.db && typeof SAVED.db === 'object') Object.assign(DB, SAVED.db);
+[...(SAVED.items || []), ...(SAVED.list || [])].forEach(x => { if (typeof x.id === 'number' && x.id >= uid) uid = x.id + 1; });
+const saveKitchen = (st) => { try { localStorage.setItem(MISE_KEY, JSON.stringify({ items: st.items, list: st.list, db: DB })); } catch (e) {} };
+
+class Component extends DCLogic {
+  state = {
+    screen: this.props.startScreen ?? 'kitchen',
+    items: Array.isArray(SAVED.items) ? SAVED.items : ITEMS, filter: 'all', query: '',
+    list: Array.isArray(SAVED.list) ? SAVED.list : [
+      { id: 1, name: 'Dish Soap', note: 'Added by you', aisle: 'other', done: false },
+      { id: 2, name: 'Parmesan', note: 'For Pea & Spinach Risotto', aisle: 'dairy', done: false },
+      { id: 3, name: 'Greek Yogurt', note: 'Finished on Thursday', aisle: 'dairy', done: true },
+    ],
+    newItem: '', scanIdx: 0, phase: 'idle', flash: false, manualOpen: false, manualCode: '',
+    session: 0, draft: null, selId: null, toast: null,
+    scanMode: 'item', receipt: null, cam: 'off', looking: false, lastCode: '',
+    recipeFilter: 'all', recId: null, planned: ['risotto'], horizon: 7, curOff: {},
+  };
+  componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); this.stopCam(); }
+  componentDidMount() { this.syncCam(); }
+  componentDidUpdate() {
+    const st = this.state, ps = this._last || {};
+    if (ps.draft && !st.draft) this.coolUntil = Date.now() + 2000;
+    if (this._last && (ps.items !== st.items || ps.list !== st.list)) saveKitchen(st);
+    this._last = { draft: st.draft, items: st.items, list: st.list };
+    this.syncCam();
+  }
+  camWanted() { const s = this.state; return s.screen === 'scan' && s.scanMode === 'item' && !s.receipt; }
+  syncCam() {
+    const w = this.camWanted();
+    if (w && !this.stream && !this.camStarting && this.state.cam === 'off') this.startCam();
+    else if (!w && (this.stream || this.camStarting)) this.stopCam();
+  }
+  async startCam() {
+    this.camStarting = true;
+    this.setState({ cam: 'starting' });
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nocam');
+      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      if (!this.camStarting) { st.getTracks().forEach(t => t.stop()); return; }
+      this.camStarting = false;
+      this.stream = st;
+      if (this.videoEl) { this.videoEl.srcObject = st; this.videoEl.play().catch(() => {}); }
+      this.setState({ cam: 'live' });
+      this.scanLoop();
+    } catch (e) {
+      const wasWanted = this.camStarting;
+      this.camStarting = false;
+      this.setState({ cam: wasWanted ? 'blocked' : 'off' });
+    }
+  }
+  stopCam() {
+    this.camStarting = false;
+    clearTimeout(this.loopT);
+    if (this.stream) { this.stream.getTracks().forEach(t => t.stop()); this.stream = null; }
+    if (this.state.cam === 'live' || this.state.cam === 'starting') this.setState({ cam: 'off', flash: false });
+  }
+  setVideo = (el) => {
+    this.videoEl = el;
+    if (el) { el.muted = true; el.setAttribute('playsinline', ''); if (this.stream && el.srcObject !== this.stream) { el.srcObject = this.stream; el.play().catch(() => {}); } }
+  };
+  setFile = (el) => { this.fileEl = el; };
+  scanLoop() {
+    clearTimeout(this.loopT);
+    const tick = async () => {
+      if (!this.stream) return;
+      const v = this.videoEl, s = this.state;
+      if (v && v.readyState >= 2 && s.phase === 'idle' && !s.draft && !(this.coolUntil > Date.now())) {
+        try {
+          const det = await getDetector();
+          const code = await det(v);
+          if (code && this.stream && this.state.phase === 'idle' && !this.state.draft) this.gotCode(code);
+        } catch (e) {}
+      }
+      if (this.stream) this.loopT = setTimeout(tick, 220);
+    };
+    this.loopT = setTimeout(tick, 300);
+  }
+  gotCode(code) {
+    code = String(code).replace(/\D/g, '') || String(code);
+    if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) {} }
+    this.lookup(code);
+  }
+  async onPhoto(e) {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    this.setState({ phase: 'found', looking: false, lastCode: '' });
+    try {
+      const bmp = await createImageBitmap(f);
+      const det = await getDetector();
+      const code = await det(bmp);
+      if (code) return this.gotCode(code);
+    } catch (err) {}
+    this.setState({ phase: 'idle' });
+    this.toast('No barcode found in that photo. Try closer, or type the digits.');
+  }
+  toast(msg) { clearTimeout(this.t2); this.setState({ toast: msg }); this.t2 = setTimeout(() => this.setState({ toast: null }), 2200); }
+  go(screen) { this.setState({ screen, phase: 'idle', manualOpen: false }); }
+  soonDays() { return this.props.soonDays ?? 3; }
+  openNames(list) { return new Set((list || this.state.list).filter(l => !l.done).map(l => lc(l.name))); }
+
+  lookup(code) {
+    if (code in DB) return this.makeDraft(code, DB[code]);
+    this.setState({ phase: 'found', looking: true, lastCode: code, manualOpen: false });
+    fetchProduct(code).then((r) => {
+      if (r.ok && r.p) DB[code] = r.p;
+      if (!r.ok) this.toast('Offline? Name it yourself this time.');
+      if (this.state.lastCode === code && this.state.looking) this.makeDraft(code, r.p || null);
+    });
+  }
+  makeDraft(code, p) {
+    const existing = p && this.state.items.find(i => i.name === p.name);
+    const days = p ? p.days : null;
+    const best = days == null ? 7 : EXP_OPTS.filter(o => o[0] != null).reduce((a, o) => Math.abs(o[0] - days) < Math.abs(a[0] - days) ? o : a)[0];
+    this.setState({ draft: { code, known: !!p, name: p ? p.name : '', brand: p ? p.brand : '', cat: p ? p.cat : 'dry', loc: existing ? existing.loc : (p ? p.loc : 'pantry'), unit: p ? p.unit : 'item', qty: 1, exp: best }, phase: 'idle', looking: false, lastCode: code, manualOpen: false, manualCode: '' });
+  }
+  readReceipt() {
+    this.setState({ receipt: { lines: RECEIPT.lines.map(l => ({ ...l, on: !l.skip })) }, phase: 'idle', manualOpen: false, manualCode: '' });
+  }
+  saveReceipt() {
+    const sel = this.state.receipt.lines.filter(l => l.on);
+    const items = [...this.state.items];
+    sel.forEach(l => {
+      const loc = l.loc || 'pantry';
+      const ix = items.findIndex(i => lc(i.name) === lc(l.name));
+      if (ix >= 0) { const e = Math.min(items[ix].exp ?? 9999, l.exp ?? 9999); items[ix] = { ...items[ix], qty: items[ix].qty + l.qty, loc, exp: e === 9999 ? null : e }; }
+      else items.unshift({ id: ++uid, name: l.name, brand: '', qty: l.qty, unit: l.unit, loc, exp: l.exp, cat: l.cat === 'other' ? 'dry' : l.cat });
+    });
+    const bought = new Set(this.state.receipt.lines.map(l => lc(l.name)));
+    const ticked = this.state.list.filter(l => !l.done && bought.has(lc(l.name))).length;
+    const list = this.state.list.filter(l => l.done || !bought.has(lc(l.name)));
+    this.setState({ items, list, receipt: null, screen: 'kitchen', filter: 'all', phase: 'idle' });
+    this.toast(sel.length + ' item' + (sel.length > 1 ? 's' : '') + ' put away' + (ticked ? ' · ' + ticked + ' ticked off' : ''));
+  }
+  shoot() {
+    if (this.state.phase !== 'idle' || this.state.draft || this.state.receipt) return;
+    if (this.state.scanMode === 'receipt') { this.setState({ phase: 'found' }); this.t1 = setTimeout(() => this.readReceipt(), 900); return; }
+  }
+  saveDraft() {
+    const d = this.state.draft;
+    const name = d.name.trim();
+    if (!name) return;
+    const items = [...this.state.items];
+    const ix = items.findIndex(i => lc(i.name) === lc(name));
+    if (ix >= 0) { const e = Math.min(items[ix].exp ?? 9999, d.exp ?? 9999); items[ix] = { ...items[ix], qty: items[ix].qty + d.qty, loc: d.loc, exp: e === 9999 ? null : e }; }
+    else items.unshift({ id: ++uid, name, brand: d.brand.trim(), qty: d.qty, unit: d.unit, loc: d.loc, exp: d.exp, cat: d.cat });
+    if (!d.known) DB[d.code] = { name, brand: d.brand.trim(), cat: d.cat, loc: d.loc, days: d.exp, unit: d.unit };
+    const list = this.state.list.filter(l => lc(l.name) !== lc(name) || l.done);
+    const locLabel = LOCS.find(l => l[0] === d.loc)[1];
+    const cont = this.props.continuousScan ?? true;
+    this.setState(s => ({ items, list, draft: null, session: s.session + 1, screen: cont ? 'scan' : 'kitchen', filter: cont ? s.filter : 'all' }));
+    this.toast(name + ' → ' + locLabel);
+  }
+  updItem(id, fn) { this.setState(s => ({ items: s.items.map(i => i.id === id ? fn(i) : i) })); }
+  addToList(entries) {
+    this.setState(s => {
+      const open = this.openNames(s.list);
+      const add = entries.filter(e => !open.has(lc(e.name))).map(e => ({ id: ++uid, name: e.name, note: e.note, aisle: e.aisle || aisleOf(e.name), done: false }));
+      return { list: [...add, ...s.list] };
+    });
+  }
+  rowOf(i) {
+    const soon = i.exp != null && i.exp <= this.soonDays();
+    return {
+      ...i, initial: i.name[0], tint: TINT[i.cat] || TINT.dry,
+      sub: i.qty + ' ' + i.unit + (i.brand ? ' · ' + i.brand : ''),
+      expLabel: expShort(i.exp),
+      expLong: i.exp == null ? 'No date' : i.exp <= 1 ? 'Use ' + lc(expShort(i.exp)) : 'Best before ' + fmtDate(i.exp),
+      tagCls: soon ? 'tag-accent' : i.exp == null || i.exp > 60 ? 'tag-neutral' : 'tag-accent-2',
+      open: () => this.setState({ selId: i.id }),
+    };
+  }
+  recipeInfo(r, idx) {
+    const sd = this.soonDays();
+    const ings = r.ing.map(n => ({ name: n, item: this.state.items.find(i => lc(i.name) === lc(n) && i.qty > 0) }));
+    const missing = ings.filter(x => !x.item).map(x => x.name);
+    const urgent = ings.filter(x => x.item && x.item.exp != null && x.item.exp <= sd).sort((a, b) => a.item.exp - b.item.exp);
+    const have = ings.length - missing.length;
+    const planned = this.state.planned.includes(r.id);
+    return {
+      ...r, ings, missing, urgent, planned,
+      initial: r.name[0], tint: RTINTS[idx % RTINTS.length],
+      meta: r.time + ' min · serves ' + r.serves,
+      haveCls: missing.length ? 'tag-neutral' : 'tag-accent-2',
+      haveLabel: missing.length ? 'Missing ' + missing.length + ' of ' + ings.length : 'Ready to cook',
+      usesUp: urgent.length ? 'Uses up ' + urgent.slice(0, 2).map(x => lc(x.name)).join(' & ') : '',
+      pct: Math.round(have / ings.length * 100) + '%',
+      open: () => this.setState({ recId: r.id }),
+    };
+  }
+  allRecipes() {
+    return RECIPES.map((r, i) => this.recipeInfo(r, i)).sort((a, b) => a.missing.length - b.missing.length || b.urgent.length - a.urgent.length);
+  }
+  curate() {
+    const s = this.state, h = s.horizon, open = this.openNames(), out = new Map();
+    const add = (name, reason, group, aisle) => { const k = lc(name); if (open.has(k) || out.has(k)) return; out.set(k, { name, reason, group, aisle: aisle || aisleOf(name) }); };
+    s.items.filter(i => i.exp != null && i.exp <= Math.min(h, 7) && ['dairy', 'produce', 'bakery', 'meat'].includes(i.cat))
+      .sort((a, b) => a.exp - b.exp).forEach(i => add(i.name, (i.exp <= 0 ? 'Goes off today' : i.exp === 1 ? 'Goes off tomorrow' : 'Goes off in ' + i.exp + ' days') + ' · ' + i.qty + ' left', 'spoil', i.cat));
+    s.items.filter(i => i.qty <= 1).forEach(i => add(i.name, 'Last ' + i.unit + ' at home', 'low', i.cat));
+    s.planned.forEach(id => { const r = this.recipeInfo(RECIPES.find(x => x.id === id), 0); r.missing.forEach(m => add(m, 'For ' + r.name, 'plan')); });
+    HABITS.forEach(hb => {
+      const at = s.items.find(i => lc(i.name) === lc(hb.name));
+      if (at && at.qty >= 3) return;
+      const due = hb.every - hb.last;
+      if (due <= h) add(hb.name, due <= 0 ? 'Every ~' + hb.every + ' days · due now' : 'Every ~' + hb.every + ' days · due in ' + due, 'habit');
+    });
+    return [...out.values()];
+  }
+  finish(item) {
+    this.setState(s => ({ items: s.items.filter(i => i.id !== item.id), selId: null }));
+    this.addToList([{ name: item.name, note: 'Finished today', aisle: item.cat }]);
+    this.toast(item.name + ' finished — on your list');
+  }
+
+  renderVals() {
+    const s = this.state;
+    const scr = s.screen;
+    const q = s.query.trim().toLowerCase();
+    const matches = s.items.filter(i => !q || lc(i.name).includes(q) || lc(i.brand || '').includes(q));
+    const shown = matches.filter(i => s.filter === 'all' || i.loc === s.filter);
+    const groups = LOCS.filter(l => s.filter === 'all' || l[0] === s.filter).map(([k, label]) => {
+      const rows = shown.filter(i => i.loc === k).sort((a, b) => (a.exp ?? 9999) - (b.exp ?? 9999)).map(i => this.rowOf(i));
+      return { label: label + ' · ' + rows.length, rows };
+    }).filter(g => g.rows.length);
+    const soon = s.items.filter(i => i.exp != null && i.exp <= this.soonDays()).sort((a, b) => a.exp - b.exp).map(i => this.rowOf(i));
+    const chips = [['all', 'All'], ...LOCS].map(([k, label]) => {
+      const p = pill(s.filter === k);
+      return { label, count: k === 'all' ? matches.length : matches.filter(i => i.loc === k).length, bg: s.filter === k ? p.bg : 'var(--color-surface)', fg: p.fg, pick: () => this.setState({ filter: k }) };
+    });
+
+    const openList = s.list.filter(l => !l.done);
+    const aisles = AISLES.map(([k, label]) => {
+      const rows = s.list.filter(l => (l.aisle || 'other') === k).sort((a, b) => a.done - b.done).map(l => ({
+        ...l, ...tick(l.done), op: l.done ? 0.55 : 1, deco: l.done ? 'line-through' : 'none',
+        toggle: () => this.setState(st => ({ list: st.list.map(x => x.id === l.id ? { ...x, done: !x.done } : x) })),
+      }));
+      return { label: label + ' · ' + rows.filter(r => !r.done).length, rows };
+    }).filter(a => a.rows.length);
+
+    const cur = this.curate();
+    const curSel = cur.filter(c => !s.curOff[lc(c.name)]);
+    const curGroups = GROUPS.map(([k, title]) => {
+      const rows = cur.filter(c => c.group === k).map(c => {
+        const on = !s.curOff[lc(c.name)];
+        return { ...c, ...tick(on), op: on ? 1 : 0.55, toggle: () => this.setState(st => ({ curOff: { ...st.curOff, [lc(c.name)]: on } })) };
+      });
+      return { title, rows, count: rows.length + (rows.length === 1 ? ' item' : ' items') };
+    }).filter(g => g.rows.length);
+
+    const recipesAll = this.allRecipes();
+    const rf = s.recipeFilter;
+    const recipes = recipesAll.filter(r => rf === 'all' || (rf === 'ready' ? !r.missing.length : r.missing.length > 0 && r.missing.length <= 2));
+    const readyN = recipesAll.filter(r => !r.missing.length).length;
+    const recipeChips = [['all', 'All'], ['ready', 'Ready now'], ['nearly', 'Missing 1–2']].map(([k, label]) => {
+      const on = rf === k, p = pill(on);
+      return { label, count: k === 'all' ? recipesAll.length : k === 'ready' ? readyN : recipesAll.filter(r => r.missing.length > 0 && r.missing.length <= 2).length, bg: on ? p.bg : 'var(--color-surface)', fg: p.fg, pick: () => this.setState({ recipeFilter: k }) };
+    });
+    const recRaw = s.recId && RECIPES.find(r => r.id === s.recId);
+    const rec = recRaw ? recipesAll.find(r => r.id === s.recId) : null;
+    const recVals = rec ? {
+      ...rec,
+      haveCount: 'have ' + (rec.ings.length - rec.missing.length) + ' of ' + rec.ings.length,
+      ingRows: rec.ings.map(x => ({
+        name: x.name, ...tick(!!x.item),
+        ring: x.item ? 'var(--color-accent-2-600)' : 'var(--color-accent-500)',
+        note: x.item ? (x.item.exp != null && x.item.exp <= this.soonDays() ? 'Use ' + lc(expShort(x.item.exp)) : x.item.qty + ' ' + x.item.unit) : (this.openNames().has(lc(x.name)) ? 'On your list' : 'Need'),
+        noteColor: x.item ? (x.item.exp != null && x.item.exp <= this.soonDays() ? 'var(--color-accent-700)' : 'var(--color-neutral-700)') : 'var(--color-accent-700)',
+      })),
+      stepRows: rec.steps.map((t, i) => ({ n: i + 1, text: t })),
+      hasMissing: rec.missing.some(m => !this.openNames().has(lc(m))),
+      missingCta: 'Add missing to groceries',
+      planLabel: rec.planned ? 'Planned ✓' : 'Plan this week',
+      cantCook: rec.missing.length > 0,
+    } : {};
+
+    const d = s.draft;
+    const existing = d && s.items.find(i => lc(i.name) === lc(d.name.trim()));
+    const setD = (patch) => this.setState(st => ({ draft: { ...st.draft, ...patch } }));
+    const selItem = s.items.find(i => i.id === s.selId);
+    const sel = selItem ? this.rowOf(selItem) : {};
+    const nextCode = CODES[s.scanIdx % CODES.length];
+    const nextP = DB[nextCode];
+    const found = s.phase === 'found';
+    const dark = scr === 'scan';
+    const rcp = s.receipt;
+    const rm = s.scanMode === 'receipt';
+    const rcLines = rcp ? rcp.lines : [];
+    const rcSel = rcLines.filter(l => l.on);
+    const rcOnList = rcp ? s.list.filter(l => !l.done && rcLines.some(x => lc(x.name) === lc(l.name))).map(l => l.name) : [];
+    const setLine = (i, patch) => this.setState(st => ({ receipt: { ...st.receipt, lines: st.receipt.lines.map((l, j) => j === i ? { ...l, ...patch } : l) } }));
+    const tabC = (k) => scr === k ? 'var(--color-accent-700)' : 'var(--color-neutral-600)';
+
+    return {
+      statusFg: dark ? 'var(--color-neutral-100)' : 'var(--color-text)',
+      isKitchen: scr === 'kitchen', isScan: scr === 'scan', isList: scr === 'list', isRecipes: scr === 'recipes', isCurator: scr === 'curator',
+      goKitchen: () => this.go('kitchen'), goScan: () => this.go('scan'), goList: () => this.go('list'), goRecipes: () => this.go('recipes'), goCurate: () => this.go('curator'),
+      tabKitchen: tabC('kitchen'), tabList: tabC('list'), tabRecipes: tabC('recipes'), tabCurator: tabC('curator'),
+      listCount: openList.length, hasListCount: openList.length > 0,
+
+      summary: s.items.length + ' items · ' + soon.length + ' to use soon',
+      query: s.query, onQuery: (e) => this.setState({ query: e.target.value }),
+      hasSoon: soon.length > 0 && !q, soon, soonCaption: 'within ' + this.soonDays() + ' day' + (this.soonDays() > 1 ? 's' : ''),
+      chips, groups, noResults: shown.length === 0,
+
+      scanTitle: s.session ? s.session + ' added' : rm ? 'Scan receipt' : 'Scan',
+      receiptMode: rm, itemMode: !rm, frameInset: rm ? '5% 21%' : '16% 10%',
+      scanModes: [['item', 'Product'], ['receipt', 'Receipt']].map(([k, label]) => ({ label, bg: s.scanMode === k ? 'var(--color-accent)' : 'transparent', fg: s.scanMode === k ? 'var(--color-bg)' : 'var(--color-neutral-100)', pick: () => this.setState({ scanMode: k, phase: 'idle', manualCode: '' }) })),
+      scanHint: rm ? 'Fit the whole receipt, or just its barcode — tap to read (receipts are still a demo)'
+        : s.cam === 'live' ? 'Point at a barcode — it scans by itself'
+        : s.cam === 'starting' ? 'Starting the camera… allow camera access if asked'
+        : s.cam === 'blocked' ? 'Camera is off for Mise — tap the frame to snap a photo instead, or type the digits'
+        : 'Tap the frame to snap the barcode with your camera, or type the digits',
+      frameLabel: rm ? 'Read receipt' : s.cam === 'live' ? 'Camera view' : 'Take a photo of a barcode',
+      showFakeItem: !rm && s.cam !== 'live',
+      showPhotoPick: !rm && s.cam !== 'live' && s.cam !== 'starting',
+      camView: React.createElement('video', { ref: this.setVideo, muted: true, playsInline: true, autoPlay: true, 'aria-hidden': true, style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: !rm && s.cam === 'live' ? 'block' : 'none' } }),
+      onPhoto: (e) => this.onPhoto(e),
+      manualPh: rm ? 'Receipt number' : 'Type the digits',
+      goReceipt: () => this.setState({ screen: 'scan', scanMode: 'receipt', phase: 'idle', manualOpen: false }),
+      rcStoreCaps: RECEIPT.store.toUpperCase(), rcTotal: money(RC_TOTAL), rcCode: RECEIPT.code,
+      rcPreview: RECEIPT.lines.map(l => ({ name: l.name.toUpperCase(), price: money(l.price) })),
+      receiptOpen: !!rcp, closeReceipt: () => this.setState({ receipt: null }), saveReceipt: () => this.saveReceipt(),
+      rcKicker: RECEIPT.store + ' · ' + RECEIPT.when + ' · ' + money(RC_TOTAL),
+      rcTitle: rcLines.length + ' items found',
+      rcRows: rcLines.map((l, i) => ({
+        name: l.name, ...tick(l.on), on: l.on, op: l.on ? 1 : 0.55,
+        sub: l.on ? l.qty + ' ' + l.unit + ' · ' + (l.exp == null ? 'No date' : l.exp <= 6 ? 'use within ' + l.exp + ' days' : 'best before ' + fmtDate(l.exp)) : l.skip ? 'Household · not kept in the kitchen' : 'Not adding',
+        locLabel: l.loc ? LOCS.find(x => x[0] === l.loc)[1] : '',
+        toggle: () => setLine(i, { on: !l.on, loc: l.loc || 'pantry' }),
+        cycle: () => { const ix = LOCS.findIndex(x => x[0] === l.loc); setLine(i, { loc: LOCS[(ix + 1) % LOCS.length][0] }); },
+      })),
+      rcListNote: rcOnList.length ? 'Also ticks off ' + rcOnList.join(', ') + ' on your groceries list' : '',
+      rcNone: rcSel.length === 0,
+      rcCta: rcSel.length ? 'Put ' + rcSel.length + ' item' + (rcSel.length > 1 ? 's' : '') + ' away' : 'Nothing selected',
+      sessionLabel: (this.props.continuousScan ?? true) ? 'Continuous scan on' : 'Single scan',
+      toggleFlash: () => {
+        const tr = this.stream && this.stream.getVideoTracks()[0];
+        const caps = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+        if (tr && caps.torch) { tr.applyConstraints({ advanced: [{ torch: !s.flash }] }).catch(() => {}); this.setState({ flash: !s.flash }); }
+        else if (s.cam === 'live') this.toast('This camera has no torch you can switch on here.');
+        else this.setState({ flash: !s.flash });
+      },
+      flashBg: s.flash ? 'var(--color-accent-300)' : 'var(--color-neutral-800)',
+      flashFg: s.flash ? 'var(--color-accent-900)' : 'var(--color-neutral-100)',
+      shoot: () => this.shoot(), nextCode, labelOpacity: s.flash ? 1 : 0.9,
+      frameColor: found ? 'var(--color-accent-2-400)' : 'var(--color-accent-400)',
+      scanning: !found && !d && !rcp, found, foundLabel: rm ? RECEIPT.store + ' · ' + RECEIPT.lines.length + ' items' : s.looking ? 'Looking up ' + s.lastCode + '…' : s.lastCode ? 'Barcode ' + s.lastCode : 'Reading the barcode…',
+      scanLine: React.createElement('div', { style: { position: 'absolute', left: '14%', right: '14%', height: 3, borderRadius: 3, background: 'var(--color-accent-400)', boxShadow: '0 0 18px 2px var(--color-accent-400)', animation: 'kscan 1.6s ease-in-out infinite alternate' } }),
+      manualOpen: s.manualOpen, toggleManual: () => this.setState({ manualOpen: !s.manualOpen }),
+      manualCode: s.manualCode, onManual: (e) => this.setState({ manualCode: e.target.value.replace(/\D/g, '') }),
+      submitManual: (e) => { e.preventDefault(); if (rm) { if (s.manualCode.length >= 4) this.readReceipt(); return; } if (s.manualCode.length >= 6) this.lookup(s.manualCode); },
+
+      listSummary: openList.length ? openList.length + ' thing' + (openList.length > 1 ? 's' : '') + ' to pick up, sorted by aisle' : 'Nothing needed right now',
+      newItem: s.newItem, onNewItem: (e) => this.setState({ newItem: e.target.value }),
+      addListItem: (e) => { e.preventDefault(); if (s.newItem.trim()) { this.addToList([{ name: s.newItem.trim(), note: 'Added by you' }]); this.setState({ newItem: '' }); } },
+      aisles, listEmpty: aisles.length === 0,
+      hasDone: s.list.some(l => l.done),
+      clearDone: () => this.setState({ list: s.list.filter(l => !l.done) }),
+      stockDone: () => {
+        const done = s.list.filter(l => l.done);
+        const items = [...s.items];
+        done.forEach(l => {
+          const ix = items.findIndex(i => lc(i.name) === lc(l.name));
+          if (ix >= 0) items[ix] = { ...items[ix], qty: items[ix].qty + 1 };
+          else items.unshift({ id: ++uid, name: l.name, brand: '', qty: 1, unit: 'item', loc: ['dairy', 'meat'].includes(l.aisle) ? 'fridge' : l.aisle === 'frozen' ? 'freezer' : 'pantry', exp: null, cat: l.aisle === 'other' ? 'dry' : l.aisle });
+        });
+        this.setState({ items, list: s.list.filter(l => !l.done) });
+        this.toast(done.length + ' item' + (done.length > 1 ? 's' : '') + ' put away');
+      },
+
+      hasCur: cur.length > 0, curEmpty: cur.length === 0, curGroups,
+      curHeadline: 'Curator has ' + cur.length + ' suggestion' + (cur.length > 1 ? 's' : ''),
+      curPreview: cur.slice(0, 3).map(c => c.name).join(', ') + (cur.length > 3 ? ' +' + (cur.length - 3) + ' more' : ''),
+      curNoneSel: curSel.length === 0,
+      curCta: curSel.length ? 'Add ' + curSel.length + ' to groceries' : 'Nothing selected',
+      addCurated: () => {
+        this.addToList(curSel.map(c => ({ name: c.name, note: c.reason, aisle: c.aisle })));
+        this.setState({ curOff: {}, screen: 'list' });
+        this.toast(curSel.length + ' added to groceries');
+      },
+      horizons: [[3, '3 days'], [7, '1 week'], [14, '2 weeks']].map(([v, label]) => ({ label, ...pill(s.horizon === v), pick: () => this.setState({ horizon: v }) })),
+      plannedChips: s.planned.map(id => ({ name: RECIPES.find(r => r.id === id).name, remove: () => this.setState(st => ({ planned: st.planned.filter(x => x !== id) })) })),
+
+      recipeSummary: readyN + ' you can make right now · ' + recipesAll.filter(r => r.urgent.length).length + ' use up food that’s turning',
+      recipeChips, recipes, noRecipes: recipes.length === 0,
+      recipeOpen: !!rec, rec: recVals,
+      closeRecipe: () => this.setState({ recId: null }),
+      addMissing: () => { this.addToList(rec.missing.map(m => ({ name: m, note: 'For ' + rec.name }))); this.toast(rec.missing.length + ' added to groceries'); },
+      togglePlan: () => { this.setState(st => ({ planned: rec.planned ? st.planned.filter(x => x !== rec.id) : [...st.planned, rec.id] })); if (!rec.planned) this.toast('Planned — Curator will shop for it'); },
+      cooked: () => {
+        const used = rec.ings.filter(x => x.item && x.item.cat !== 'dry').map(x => x.item);
+        const gone = used.filter(i => i.qty <= 1);
+        this.setState(st => ({
+          items: st.items.map(i => used.some(u => u.id === i.id) ? { ...i, qty: i.qty - 1 } : i).filter(i => i.qty > 0),
+          planned: st.planned.filter(x => x !== rec.id), recId: null,
+        }));
+        if (gone.length) this.addToList(gone.map(i => ({ name: i.name, note: 'Used in ' + rec.name, aisle: i.cat })));
+        this.toast('Kitchen updated' + (gone.length ? ' · ' + gone.length + ' to restock' : ''));
+      },
+
+      draftOpen: !!d,
+      draftKicker: d ? (d.known ? 'Found · ' + d.code : 'Barcode ' + d.code) : '',
+      draftTitle: d ? (d.known ? d.name : 'New product') : '',
+      draftUnknown: d && !d.known,
+      draftName: d ? d.name : '', onDraftName: (e) => setD({ name: e.target.value }),
+      draftBrand: d ? d.brand : '', onDraftBrand: (e) => setD({ brand: e.target.value }),
+      draftLocs: LOCS.map(([k, label]) => ({ label, ...pill(d && d.loc === k), pick: () => setD({ loc: k }) })),
+      draftQty: d ? d.qty : 1,
+      draftDec: () => setD({ qty: Math.max(1, d.qty - 1) }), draftInc: () => setD({ qty: d.qty + 1 }),
+      draftMerge: existing ? 'You have ' + existing.qty + ' already — this makes ' + (existing.qty + (d ? d.qty : 0)) + '.' : '',
+      draftExpDate: d ? (d.exp == null ? 'no date' : fmtDate(d.exp)) : '',
+      draftExps: EXP_OPTS.map(([v, label]) => ({ label, ...pill(d && d.exp === v), pick: () => setD({ exp: v }) })),
+      draftInvalid: !d || !d.name.trim(),
+      draftCta: d ? 'Add to ' + LOCS.find(l => l[0] === d.loc)[1] : 'Add',
+      saveDraft: () => this.saveDraft(), closeDraft: () => this.setState({ draft: null }),
+
+      itemOpen: !!selItem, sel,
+      closeItem: () => this.setState({ selId: null }), stop: (e) => e.stopPropagation(),
+      selInc: () => this.updItem(s.selId, i => ({ ...i, qty: i.qty + 1 })),
+      selDec: () => {
+        if (selItem.qty <= 1) { this.finish(selItem); return; }
+        this.updItem(s.selId, i => ({ ...i, qty: i.qty - 1 }));
+      },
+      selLocs: LOCS.map(([k, label]) => ({ label, ...pill(selItem && selItem.loc === k), pick: () => this.updItem(s.selId, i => ({ ...i, loc: k })) })),
+      finishSel: () => this.finish(selItem),
+      toast: s.toast,
+    };
+  }
+}
+</script>
+<script>
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+</script>
+</body>
+</html>
