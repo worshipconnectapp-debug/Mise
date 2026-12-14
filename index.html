@@ -53,7 +53,7 @@ a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-800)}
 <sc-if value="{{ isKitchen }}" hint-placeholder-val="{{ true }}">
 <div class="kscroll" style="flex:1;overflow-y:auto;padding:8px 20px 24px;display:flex;flex-direction:column;gap:18px;scrollbar-width:none">
 <div style="display:flex;flex-direction:column;gap:2px">
-<div style="font-size:13px;color:var(--color-neutral-700)">Saturday, 6 December</div>
+<div style="font-size:13px;color:var(--color-neutral-700)">{{ todayLabel }}</div>
 <h1 style="margin:0;font-size:36px">Your kitchen</h1>
 <div style="font-size:14px;color:var(--color-neutral-800)">{{ summary }}</div>
 </div>
@@ -98,7 +98,7 @@ a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-800)}
 </sc-for>
 <sc-if value="{{ noResults }}" hint-placeholder-val="{{ false }}">
 <div style="padding:28px 8px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center">
-<div style="font-size:14px;color:var(--color-neutral-700)">Nothing matches “{{ query }}”.</div>
+<div style="font-size:14px;color:var(--color-neutral-700)">{{ emptyText }}</div>
 <button class="btn btn-secondary" onClick="{{ goScan }}">Scan it in</button>
 </div>
 </sc-if>
@@ -414,19 +414,15 @@ a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-800)}
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:&quot;100%&quot;,&quot;height&quot;:&quot;960px&quot;},&quot;continuousScan&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Scanning&quot;},&quot;soonDays&quot;:{&quot;editor&quot;:&quot;range&quot;,&quot;default&quot;:3,&quot;min&quot;:1,&quot;max&quot;:7,&quot;step&quot;:1,&quot;unit&quot;:&quot;days&quot;,&quot;tsType&quot;:&quot;number&quot;,&quot;section&quot;:&quot;Kitchen&quot;},&quot;startScreen&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;kitchen&quot;,&quot;recipes&quot;,&quot;scan&quot;,&quot;list&quot;,&quot;curator&quot;],&quot;default&quot;:&quot;kitchen&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Kitchen&quot;}}">
 const DAY = 86400000;
-const TODAY = new Date(2026, 11, 6);
+const TODAY = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
+const dayKey = (n) => { const d = new Date(TODAY.getTime() + n * DAY); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const daysUntil = (key) => { const [y, m, d] = String(key).split('-').map(Number); return Math.round((new Date(y, m - 1, d).getTime() - TODAY.getTime()) / DAY); };
 const LOCS = [['fridge', 'Fridge'], ['freezer', 'Freezer'], ['pantry', 'Pantry']];
 const TINT = { dairy: 'var(--color-neutral-200)', produce: 'var(--color-accent-2-200)', meat: 'var(--color-accent-200)', bakery: 'var(--color-accent-100)', frozen: 'var(--color-accent-2-100)', dry: 'var(--color-neutral-300)', drinks: 'var(--color-accent-2-300)' };
 const RTINTS = ['var(--color-accent-2-200)', 'var(--color-accent-200)', 'var(--color-neutral-200)', 'var(--color-accent-2-300)', 'var(--color-accent-100)'];
 const EXP_OPTS = [[3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month'], [180, '6 months'], [365, '1 year'], [null, 'No date']];
-const DB = {
-  '0070470003023': { name: 'Salted Butter', brand: 'Meadowgold', cat: 'dairy', loc: 'fridge', days: 30, unit: 'block' },
-  '0012000161155': { name: 'Oat Milk', brand: 'Groves', cat: 'dairy', loc: 'fridge', days: 7, unit: 'carton' },
-  '4006381333931': null,
-  '0073410013502': { name: 'Frozen Berries', brand: 'Northfield', cat: 'frozen', loc: 'freezer', days: 180, unit: 'bag' },
-  '0041196910759': { name: 'Crushed Tomatoes', brand: 'Rossa', cat: 'dry', loc: 'pantry', days: 365, unit: 'cans' },
-  '5000112637922': { name: 'Sparkling Water', brand: 'Fizzwell', cat: 'drinks', loc: 'pantry', days: 365, unit: 'bottles' },
-};
+const SAMPLE_CODES = ['0070470003023', '0012000161155', '4006381333931', '0073410013502', '0041196910759', '5000112637922'];
+const DB = {};
 const CODES = Object.keys(DB);
 const rl = (name, qty, unit, cat, loc, exp, price, skip) => ({ name, qty, unit, cat, loc, exp, price, skip: !!skip });
 const RECEIPT = { store: 'Greenway Market', when: 'Today 17:42', code: '0412 7781 22', lines: [
@@ -482,11 +478,12 @@ const RECIPES = [
   { id: 'aff', name: 'Affogato', time: 5, serves: 2, ing: ['Vanilla Ice Cream', 'Ground Coffee'], steps: ['Brew a small, strong pot of coffee.', 'Scoop ice cream into cups.', 'Pour the hot coffee over and eat straight away.'] },
   { id: 'pilaf', name: 'Chicken & Pea Pilaf', time: 40, serves: 3, ing: ['Chicken Thighs', 'Basmati Rice', 'Garden Peas', 'Onion', 'Chicken Stock'], steps: ['Brown the chicken, then soften the onion in the same pan.', 'Add rice and stock, cover and cook on low for 15 minutes.', 'Fold in the peas and rest for 5 minutes before serving.'] },
 ];
-const HABITS = [{ name: 'Bananas', every: 5, last: 6 }, { name: 'Sourdough Loaf', every: 7, last: 5 }, { name: 'Lemons', every: 10, last: 4 }, { name: 'Free-range Eggs', every: 7, last: 6 }, { name: 'Whole Milk', every: 4, last: 3 }];
+const HABITS = []; // filled from real buying history in a later version
+const SAMPLE_HABITS = [{ name: 'Bananas', every: 5, last: 6 }, { name: 'Sourdough Loaf', every: 7, last: 5 }, { name: 'Lemons', every: 10, last: 4 }, { name: 'Free-range Eggs', every: 7, last: 6 }, { name: 'Whole Milk', every: 4, last: 3 }];
 const GROUPS = [['spoil', 'Replace before it spoils'], ['low', 'Running out'], ['plan', 'For your planned meals'], ['habit', 'You usually buy']];
 const fmtDate = (d) => {
   const dt = new Date(TODAY.getTime() + d * DAY);
-  return d > 200 ? dt.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return d > 200 ? dt.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : dt.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 };
 const expShort = (d) => d == null ? 'No date' : d < 0 ? 'Expired' : d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : d <= 6 ? d + ' days' : fmtDate(d);
 const pill = (on) => on
@@ -660,31 +657,36 @@ const fetchProduct = async (code) => {
 
 let SAVED = {};
 try { SAVED = JSON.parse(localStorage.getItem(MISE_KEY) || '{}') || {}; } catch (e) { SAVED = {}; }
+if (SAVED.v !== 2) {
+  // Saved by the first version: drop the demo's sample items, list and barcodes, keep what the person added.
+  const sampleNames = new Set(ITEMS.map(i => i.name));
+  SAVED.items = (SAVED.items || []).filter(i => !(sampleNames.has(i.name) && i.id <= 100 + ITEMS.length));
+  SAVED.list = (SAVED.list || []).filter(l => l.id > 3);
+  SAMPLE_CODES.forEach(c => { if (SAVED.db) delete SAVED.db[c]; });
+  SAVED.items.forEach(i => { if (i.exp != null) i.expDay = dayKey(i.exp); });
+}
 if (SAVED.db && typeof SAVED.db === 'object') Object.assign(DB, SAVED.db);
+const LOADED_ITEMS = (SAVED.items || []).map(i => { const { expDay, ...rest } = i; return { ...rest, exp: expDay ? daysUntil(expDay) : null }; });
 [...(SAVED.items || []), ...(SAVED.list || [])].forEach(x => { if (typeof x.id === 'number' && x.id >= uid) uid = x.id + 1; });
-const saveKitchen = (st) => { try { localStorage.setItem(MISE_KEY, JSON.stringify({ items: st.items, list: st.list, db: DB })); } catch (e) {} };
+const saveKitchen = (st) => { try { localStorage.setItem(MISE_KEY, JSON.stringify({ v: 2, items: st.items.map(i => ({ ...i, expDay: i.exp == null ? null : dayKey(i.exp) })), list: st.list, planned: st.planned, db: DB })); } catch (e) {} };
 
 class Component extends DCLogic {
   state = {
     screen: this.props.startScreen ?? 'kitchen',
-    items: Array.isArray(SAVED.items) ? SAVED.items : ITEMS, filter: 'all', query: '',
-    list: Array.isArray(SAVED.list) ? SAVED.list : [
-      { id: 1, name: 'Dish Soap', note: 'Added by you', aisle: 'other', done: false },
-      { id: 2, name: 'Parmesan', note: 'For Pea & Spinach Risotto', aisle: 'dairy', done: false },
-      { id: 3, name: 'Greek Yogurt', note: 'Finished on Thursday', aisle: 'dairy', done: true },
-    ],
+    items: LOADED_ITEMS, filter: 'all', query: '',
+    list: Array.isArray(SAVED.list) ? SAVED.list : [],
     newItem: '', scanIdx: 0, phase: 'idle', flash: false, manualOpen: false, manualCode: '',
     session: 0, draft: null, selId: null, toast: null,
     scanMode: 'item', receipt: null, cam: 'off', looking: false, lastCode: '',
-    recipeFilter: 'all', recId: null, planned: ['risotto'], horizon: 7, curOff: {},
+    recipeFilter: 'all', recId: null, planned: Array.isArray(SAVED.planned) ? SAVED.planned : [], horizon: 7, curOff: {},
   };
   componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); this.stopCam(); }
   componentDidMount() { this.syncCam(); }
   componentDidUpdate() {
     const st = this.state, ps = this._last || {};
     if (ps.draft && !st.draft) this.coolUntil = Date.now() + 2000;
-    if (this._last && (ps.items !== st.items || ps.list !== st.list)) saveKitchen(st);
-    this._last = { draft: st.draft, items: st.items, list: st.list };
+    if (this._last && (ps.items !== st.items || ps.list !== st.list || ps.planned !== st.planned)) saveKitchen(st);
+    this._last = { draft: st.draft, items: st.items, list: st.list, planned: st.planned };
     this.syncCam();
   }
   camWanted() { const s = this.state; return s.screen === 'scan' && !s.receipt; }
@@ -978,10 +980,12 @@ class Component extends DCLogic {
       tabKitchen: tabC('kitchen'), tabList: tabC('list'), tabRecipes: tabC('recipes'), tabCurator: tabC('curator'),
       listCount: openList.length, hasListCount: openList.length > 0,
 
-      summary: s.items.length + ' items · ' + soon.length + ' to use soon',
+      summary: s.items.length + (s.items.length === 1 ? ' item · ' : ' items · ') + soon.length + ' to use soon',
       query: s.query, onQuery: (e) => this.setState({ query: e.target.value }),
       hasSoon: soon.length > 0 && !q, soon, soonCaption: 'within ' + this.soonDays() + ' day' + (this.soonDays() > 1 ? 's' : ''),
       chips, groups, noResults: shown.length === 0,
+      todayLabel: TODAY.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }),
+      emptyText: q ? 'Nothing matches “' + q + '”.' : 'Your kitchen is empty. Scan your groceries to fill it up.',
 
       scanTitle: s.session ? s.session + ' added' : rm ? 'Scan receipt' : 'Scan',
       receiptMode: rm, itemMode: !rm, frameInset: rm ? '3% 9%' : '16% 10%',
