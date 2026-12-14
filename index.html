@@ -947,7 +947,7 @@ class Component extends DCLogic {
       frameLabel: rm ? 'Read receipt' : s.cam === 'live' ? 'Camera view' : 'Take a photo of a barcode',
       showFakeItem: !rm && s.cam !== 'live',
       showPhotoPick: s.cam !== 'live' && s.cam !== 'starting',
-      camView: React.createElement('video', { ref: this.setVideo, muted: true, playsInline: true, autoPlay: true, 'aria-hidden': true, style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: !rm && s.cam === 'live' ? 'block' : 'none' } }),
+      camView: React.createElement('video', { ref: this.setVideo, muted: true, playsInline: true, autoPlay: true, 'aria-hidden': true, style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: s.cam === 'live' ? 'block' : 'none' } }),
       onPhoto: (e) => this.onPhoto(e),
       manualPh: rm ? 'Receipt number' : 'Type the digits',
       goReceipt: () => this.setState({ screen: 'scan', scanMode: 'receipt', phase: 'idle', manualOpen: false }),
