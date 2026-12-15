@@ -16,6 +16,7 @@
 <script src="react.production.min.js"></script>
 <script src="react-dom.production.min.js"></script>
 <script src="support.js"></script>
+<script src="receipt.js"></script>
 </head>
 <body>
 <x-dc>
@@ -541,99 +542,13 @@ const guideCrop = (video) => {
   const ix = 0.07, iy = 0.02; // a little outside the guide, so edges of the receipt are kept
   return { x: Math.round(ox + shownW * ix), y: Math.round(oy + shownH * iy), w: Math.round(shownW * (1 - 2 * ix)), h: Math.round(shownH * (1 - 2 * iy)) };
 };
-// Receipt reading: Tesseract (text recognition) runs on the phone; loaded only when first needed.
-let tessP = null;
-const loadTess = () => tessP || (tessP = new Promise((res, rej) => {
-  if (window.Tesseract) return res(window.Tesseract);
-  const sc = document.createElement('script');
-  sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
-  sc.onload = () => window.Tesseract ? res(window.Tesseract) : rej(new Error('tess'));
-  sc.onerror = () => { tessP = null; rej(new Error('tess')); };
-  document.head.appendChild(sc);
-}));
-// Grey, contrast-stretched copy of the photo, about 1800px wide: what text recognition reads best.
-const receiptCanvas = (src, crop) => {
-  const W = src.videoWidth || src.naturalWidth || src.width, H = src.videoHeight || src.naturalHeight || src.height;
-  let sx = 0, sy = 0, w = W, h = H;
-  if (crop) { sx = crop.x; sy = crop.y; w = crop.w; h = crop.h; }
-  const k = Math.min(2.5, 1800 / w);
-  const cv = document.createElement('canvas');
-  cv.width = Math.round(w * k); cv.height = Math.round(h * k);
-  const ctx = cv.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(src, sx, sy, w, h, 0, 0, cv.width, cv.height);
-  const img = ctx.getImageData(0, 0, cv.width, cv.height), d = img.data;
-  let lo = 255, hi = 0;
-  for (let i = 0; i < d.length; i += 16) { const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; if (g < lo) lo = g; if (g > hi) hi = g; }
-  const span = Math.max(40, hi - lo);
-  for (let i = 0; i < d.length; i += 4) {
-    const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-    const v = Math.max(0, Math.min(255, ((g - lo) / span) * 255));
-    d[i] = d[i + 1] = d[i + 2] = v;
-  }
-  ctx.putImageData(img, 0, 0);
-  return cv;
-};
-const RC_SKIP = /\b(sub ?total|total|tax|vat|change|cash|card|visa|master|amex|debit|credit|balance|tender|paid|payment|savings?|saved|discount|coupon|points|member|thank|receipt|approved|auth|ref|terminal|store|tel|phone|www|items? sold|qty|tip|refund|rounding)\b/i;
-const HOUSEHOLD = /soap|detergent|paper|towel|tissue|toilet|foil|wrap|bags?\b|bleach|clean|battery|batteries|sponge|shampoo|toothpaste|razor|diaper|napkin|candle|bulb/i;
-const titleCase = (t) => t.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
-// Grocery words and common receipt shorthand. A line counts as food only if one of its words is here.
-const FOOD_WORDS = ('milk mlk oat soy almond cream crm butter btr marg cheese chs chse ched cheddar mozz mozzarella parm parmesan feta brie yogurt yoghurt yog ygt egg eggs lg kefir ' +
-  'bread brd bagel bagels bun buns roll rolls loaf toast tortilla tortillas wrap pita naan croissant muffin muffins cake cookie cookies biscuit biscuits cracker crackers pastry pie donut ' +
-  'chicken chkn chk ckn breast thigh thighs wing wings drumstick beef bf steak stk mince grnd ground pork chop chops bacon bcn ham sausage saus sausages turkey trky lamb veal salami pepperoni hotdog hot dog jerky ' +
-  'fish salmon slmn tuna cod shrimp prawn prawns crab tilapia sardine sardines anchovy ' +
-  'apple apples aple banana bananas bnna bnn orange oranges lemon lemons lime limes grape grapes berry berries strawberry strawberries straw blueberry blueberries blue raspberry raspberries peach peaches pear pears plum plums cherry cherries mango mangoes pineapple melon watermelon kiwi avocado avocados avo ' +
-  'tomato tomatoes tom toms potato potatoes pot pots onion onions onio carrot carrots crrt celery lettuce ltc spinach kale cabbage broccoli brocc cauliflower pepper peppers cucumber cuke zucchini squash corn peas pea beans bean garlic ginger mushroom mushrooms mush herbs basil cilantro parsley salad greens sprouts asparagus beet beets radish leek leeks ' +
-  'rice pasta spaghetti penne rigatoni macaroni noodle noodles ramen flour sugar salt oil olive vinegar sauce ketchup mustard mayo mayonnaise dressing salsa soup broth stock cereal oats oatmeal granola honey jam jelly peanut pb nut nuts almonds walnuts cashews ' +
-  'chips crisps popcorn pretzel pretzels candy chocolate choc snack snacks bar bars ' +
-  'coffee tea juice jce water soda cola pop lemonade beer wine kombucha drink drinks sparkling ' +
-  'frozen frz fz pizza ice icecream gelato fries nugget nuggets waffles dinner entree burrito dumplings ' +
-  'can cnd canned beans tuna corn tomato chickpeas lentils hummus tofu tempeh baby organic org ' +
-  'spice spices cinnamon vanilla yeast baking powder soda cocoa syrup maple').split(/\s+/);
-const FOOD = new Set(FOOD_WORDS);
-const isFoody = (name) => name.toLowerCase().split(/[^a-z]+/).some((w) => w.length >= 2 && (FOOD.has(w) || (w.length >= 4 && FOOD.has(w.replace(/e?s$/, '')))));
-// Looks like real words: enough vowels, not mostly one letter, no long consonant runs.
-const wordy = (name) => {
-  const letters = name.replace(/[^A-Za-z]/g, '');
-  if (letters.length < 3) return false;
-  const vowels = (letters.match(/[aeiouy]/gi) || []).length;
-  if (vowels / letters.length < 0.18) return false;
-  if (/[bcdfghjklmnpqrstvwxz]{5,}/i.test(letters)) return false;
-  if (/(.)\1\1/i.test(letters)) return false;
-  return true;
-};
-const parseReceipt = (ocrLines, text) => {
-  const out = [];
-  const rows = ocrLines.length ? ocrLines.map((l) => ({ text: l.text, conf: l.confidence })) : String(text || '').split('\n').map((t) => ({ text: t, conf: 100 }));
-  for (const row of rows) {
-    if (row.conf < 55) continue;
-    const raw = row.text;
-    const junk = (raw.match(/[^A-Za-z0-9 .,$£€@%&'*\-\/]/g) || []).length;
-    if (junk > 3) continue;
-    const line = raw.replace(/[|_~=*]+/g, ' ').replace(/\s+/g, ' ').trim();
-    const m = /^(.*?[A-Za-z].*?)\s+[$£€]?\s?(-?\d{1,4}[.,]\d{2})\s*[A-Z*]{0,2}$/.exec(line);
-    if (!m) continue;
-    let name = m[1];
-    const price = parseFloat(m[2].replace(',', '.'));
-    if (RC_SKIP.test(name) || !(price > 0)) continue;
-    let qty = 1;
-    const q = /^(\d{1,2})\s*(?:x|@|×)\s*(?:[$£€]?\d+[.,]\d{2}\s*)?/i.exec(name) || /\s(\d{1,2})\s*(?:x|@)\s*[$£€]?\d+[.,]\d{2}$/i.exec(name);
-    if (q) { qty = parseInt(q[1], 10) || 1; name = name.replace(q[0], ' '); }
-    name = name.replace(/^\d{3,}\s+/, '').replace(/\s\d{4,}\b/g, '').replace(/[^A-Za-z0-9&%' .-]/g, ' ').replace(/\s+/g, ' ').trim();
-    if ((name.match(/[A-Za-z]/g) || []).length < 3) continue;
-    const skip = HOUSEHOLD.test(name);
-    const food = !skip && isFoody(name);
-    if (!food && (!wordy(name) || row.conf < 75)) continue;
-    const [cat, loc, days] = offPlace([name.toLowerCase()]);
-    out.push({ name: titleCase(name), qty, unit: 'item', cat, loc: skip ? null : loc, exp: skip ? null : days, price, skip, unsure: !skip && !food, on: food });
-  }
-  return out.slice(0, 60);
-};
 // Open Food Facts categories → this app's shelves and a rough shelf life in days.
 const offPlace = (tags) => {
   const t = (tags || []).join(' ');
   if (/frozen/.test(t)) return ['frozen', 'freezer', 180];
   if (/meat|poultr|fish|seafood|sausage|chicken|chkn|beef|pork|turkey|ham\b|bacon|steak|salmon|mince|ground/.test(t)) return ['meat', 'fridge', 3];
-  if (/dair|milk|cheese|yogurt|yoghurt|butter|cream|egg/.test(t)) return ['dairy', 'fridge', 14];
+  if (/dair|milk|cheese|cheddar|mozzarella|parmesan|feta|yogurt|yoghurt|butter|cream|egg|kefir|tofu|hummus/.test(t)) return ['dairy', 'fridge', 14];
+  if (/sauce|soup|canned|paste|puree|cereal|cheerios|chips|crackers|cookies|pasta|rice\b/.test(t)) return ['dry', 'pantry', 180];
   if (/fresh|fruit|vegetable|salad|banana|apple|orange|lemon|lime|berr|grape|tomato|potato|onion|carrot|lettuce|spinach|pepper|avocado|cucumber|broccoli|mushroom|herb|garlic/.test(t)) return ['produce', 'fridge', 7];
   if (/bread|bakery|pastr|cake/.test(t)) return ['bakery', 'pantry', 7];
   if (/beverage|drink|water|juice|soda|coffee|tea|beer|wine/.test(t)) return ['drinks', 'pantry', 365];
@@ -742,7 +657,12 @@ class Component extends DCLogic {
     this.loopT = setTimeout(tick, 300);
   }
   gotCode(code) {
-    code = String(code).replace(/\D/g, '') || String(code);
+    const raw = String(code);
+    if (!window.MiseReceipt.isRetailBarcode(raw)) {
+      this.coolUntil = Date.now() + 4000;
+      return this.toast('That’s a store receipt or shelf code, not a product. For a receipt, switch to Receipt and photograph the items.');
+    }
+    code = raw;
     if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) {} }
     this.lookup(code);
   }
@@ -785,11 +705,10 @@ class Component extends DCLogic {
     if (this.state.phase !== 'idle') return;
     this.setState({ phase: 'found', ocrPct: 0, ocrMsg: 'Getting the receipt reader…', manualOpen: false });
     try {
-      const cv = receiptCanvas(src, crop);
-      const T = await loadTess();
-      this.setState({ ocrMsg: 'Reading the receipt…' });
-      const r = await T.recognize(cv, 'eng', { logger: (m) => { if (m.status === 'recognizing text') this.setState({ ocrPct: Math.round(m.progress * 100) }); } });
-      const fresh = parseReceipt((r && r.data && r.data.lines) || [], r && r.data && r.data.text);
+      const R = window.MiseReceipt;
+      const cv = R.prepare(src, crop);
+      const rows = await R.read(cv, (pct) => this.setState({ ocrMsg: 'Reading the receipt…', ocrPct: pct }));
+      const fresh = R.parse(rows, offPlace);
       const carry = this.state.rcCarry || [];
       const seen = new Set(carry.map((l) => l.name.toLowerCase() + '|' + l.price));
       const lines = [...carry, ...fresh.filter((l) => !seen.has(l.name.toLowerCase() + '|' + l.price))];

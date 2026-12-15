@@ -1,6 +1,6 @@
 // Mise offline support: keep the app's own files so it opens without a connection.
-const CACHE = 'mise-v7';
-const SHELL = ['./', 'index.html', 'support.js', 'react.production.min.js', 'react-dom.production.min.js',
+const CACHE = 'mise-v8';
+const SHELL = ['./', 'index.html', 'support.js', 'receipt.js', 'react.production.min.js', 'react-dom.production.min.js',
   'ds/organic/styles.css', 'ds/organic/_ds_bundle.js', 'vendor/zxing-0.21.3.min.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
