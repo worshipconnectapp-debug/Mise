@@ -216,6 +216,9 @@
   const PRICE_END = /(?:^|\s)[$£€]?\s?(-?[0-9OoSsIl]{1,4})\s?[.,:]\s?([0-9OoSsIl]{2})\s*(?:[A-Z]{1,2}|\*|-)?\s*$/;
   const toNum = (s) => s.replace(/[Oo]/g, '0').replace(/[Ss]/g, '5').replace(/[Il]/g, '1');
   const WEIGHT = /(\d+(?:[.,]\d+)?)\s?(?:lb|lbs|kg)\s?@\s?[$£€]?\s?\d+[.,]\d{2}/i;
+  const DETAIL_WORDS = /\b(lb|lbs|kg|oz|ea|each|net|wt|for|at|reg|regular|price|sale|with|card|save|saved|bogo|off|qty|buy|get|free|limit|mix|match|and|per)\b/gi;
+  // "1 @ 2 for $5.00", "2 @ 3/$10.00", "1 @ 2/5.00"
+  const DEAL = /(?:^|\s)(\d{1,2})\s*@\s*(\d{1,2})\s*(?:for|\/)\s*[$£€]?\s*([0-9OoSsIl]{1,3}[.,][0-9OoSsIl]{2})/i;
   const QTY = /^(\d{1,2})\s*(?:x|@|×)\s*(?:[$£€]?\d+[.,]\d{2}\s*(?:ea|each)?\s*)?/i;
 
   function parse(rows, place) {
@@ -232,7 +235,7 @@
         pendingName = /[A-Za-z]{3}/.test(line) && !/\d{5,}/.test(line) ? { text: line, conf: row.conf } : null;
         continue;
       }
-      const price = parseFloat(toNum(m[1]) + '.' + toNum(m[2]));
+      let price = parseFloat(toNum(m[1]) + '.' + toNum(m[2]));
       let namePart = line.slice(0, m.index).trim();
       let qty = 1;
       const w = WEIGHT.exec(namePart);
@@ -240,8 +243,19 @@
       const q = QTY.exec(namePart);
       if (q) { qty = parseInt(q[1], 10) || 1; namePart = namePart.slice(q[0].length).trim(); }
       namePart = namePart.replace(/^\d{3,}\s*/, '').replace(/\s\d{5,}\b/g, ' ').trim();
-      // a weight/quantity line under its name ("2.14 lb @ 0.59 /lb  1.26")
-      if (pendingName && !/[A-Za-z]{3}/.test(namePart.replace(/\b(lb|lbs|kg|ea|each|net|wt)\b/gi, ''))) namePart = pendingName.text;
+      // a detail line under its name: weight ("2.14 lb @ 0.59 /lb  1.26"), quantity ("2 @ 1.99"),
+      // or a deal ("1 @ 2 for $5.00", "3/$10.00"). It has no product words of its own.
+      const detail = !/[A-Za-z]{3}/.test(namePart.replace(DETAIL_WORDS, ' '));
+      if (detail) {
+        const deal = DEAL.exec(line);
+        if (deal) {
+          const each = parseFloat(toNum(deal[3]).replace(',', '.')) / (parseInt(deal[2], 10) || 1);
+          qty = parseInt(deal[1], 10) || 1;
+          if (each > 0) price = Math.round(each * qty * 100) / 100;
+        }
+        if (!pendingName) continue; // nothing to attach it to
+        namePart = pendingName.text;
+      }
       pendingName = null;
       if (!(price > 0) || price > 500 || !/[A-Za-z]{2}/.test(namePart)) continue;
       const c = cleanName(namePart);
