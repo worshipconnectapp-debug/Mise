@@ -11,7 +11,7 @@
     let sx = 0, sy = 0, w = W, h = H;
     if (crop) { sx = crop.x; sy = crop.y; w = crop.w; h = crop.h; }
     else { const pc = paperBounds(src, W, H); if (pc) { sx = pc.x; w = pc.w; } }
-    const k = Math.min(3, 2000 / w);
+    const k = Math.min(3, (prepare.maxW || 2000) / w);
     const cw = Math.round(w * k), ch = Math.round(h * k);
     const cv = document.createElement('canvas');
     cv.width = cw; cv.height = ch;
@@ -32,7 +32,7 @@
         S[i] = S[i - cw - 1] + rs; Q[i] = Q[i - cw - 1] + rq;
       }
     }
-    const r = Math.max(8, Math.round(cw / 60)), K = 0.2, R = 128;
+    const r = Math.max(8, Math.round(cw / (prepare.win || 60))), K = prepare.k ?? 0.2, R = 128;
     // Background mask: where the wider neighbourhood is dark (table, wood, floor), it is not paper.
     // Text on paper is small, so the area around it stays bright; turn everything else white.
     let otsu = 0;
@@ -42,9 +42,14 @@
       for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break; sB += t * hist[t];
         const mB = sB / wB, mF = (sum - sB) / wF, b = wB * wF * (mB - mF) * (mB - mF); if (b > best) { best = b; otsu = t; } } }
     const R2 = Math.max(20, Math.round(cw / 25));
-    const bgMean = (x, y) => {
+    const isBg = (x, y) => {
       const y0 = Math.max(0, y - R2), y1 = Math.min(ch, y + R2 + 1), x0 = Math.max(0, x - R2), x1 = Math.min(cw, x + R2 + 1);
-      return (S[y1 * (cw + 1) + x1] - S[y0 * (cw + 1) + x1] - S[y1 * (cw + 1) + x0] + S[y0 * (cw + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+      const a = y1 * (cw + 1) + x1, b = y0 * (cw + 1) + x1, c = y1 * (cw + 1) + x0, e = y0 * (cw + 1) + x0, cnt = (x1 - x0) * (y1 - y0);
+      const m = (S[a] - S[b] - S[c] + S[e]) / cnt;
+      if (m >= otsu * 0.85) return false;
+      // dark here: background, unless it is busy black-on-white print (high contrast)
+      const sd = Math.sqrt(Math.max(0, (Q[a] - Q[b] - Q[c] + Q[e]) / cnt - m * m));
+      return sd < 55;
     };
     const useMask = !prepare.noMask && otsu > 60 && otsu < 200;
     const out = ctx.createImageData(cw, ch), o = out.data;
@@ -57,12 +62,13 @@
         const mean = (S[a] - S[b] - S[c] + S[e]) / cnt;
         const sd = Math.sqrt(Math.max(0, (Q[a] - Q[b] - Q[c] + Q[e]) / cnt - mean * mean));
         const t = mean * (1 + K * (sd / R - 1));
-        const v = (g[y * cw + x] > t || (useMask && bgMean(x, y) < otsu * 0.85)) ? 255 : 0, j = (y * cw + x) * 4;
+        const bg = useMask && isBg(x, y), j = (y * cw + x) * 4;
+        const v = bg ? 255 : prepare.mode === 'gray' ? Math.min(255, Math.max(0, (g[y * cw + x] - mean * 0.55) / (mean * 0.45 + 1) * 255)) : g[y * cw + x] > t ? 255 : 0;
         o[j] = o[j + 1] = o[j + 2] = v; o[j + 3] = 255;
       }
     }
     ctx.putImageData(out, 0, 0);
-    return deskew(cv);
+    return prepare.noDeskew ? cv : deskew(cv);
   }
 
   // Find the receipt paper's left and right edges, so the table or background beside it
@@ -145,6 +151,7 @@
   async function read(canvas, onProgress) {
     worker.onProgress = (m) => { if (m.status === 'recognizing text' && onProgress) onProgress(Math.round(m.progress * 100)); };
     const w = await worker();
+    if (read.psm) await w.setParameters({ tessedit_pageseg_mode: String(read.psm) });
     const r = await w.recognize(canvas);
     return (r.data.lines || []).map((l) => ({ text: l.text.replace(/\n/g, ' '), conf: l.confidence }));
   }
@@ -165,7 +172,7 @@
     jce: 'juice', juc: 'juice', oj: 'orange juice', h2o: 'water', wtr: 'water', sprklng: 'sparkling', spk: 'sparkling', cof: 'coffee', cff: 'coffee', grnd_cof: 'ground coffee',
     chp: 'chips', chps: 'chips', tortl: 'tortillas', sdwch: 'sandwich', bgl: 'bagels', bgls: 'bagels', eng: 'english', mfn: 'muffins', ckie: 'cookies', ckies: 'cookies', crkr: 'crackers', crkrs: 'crackers',
     lg: 'large', lrg: 'large', xl: 'extra large', dz: 'dozen', doz: 'dozen', frsh: 'fresh', rstd: 'roasted', smkd: 'smoked', sltd: 'salted', unsltd: 'unsalted', rdcd: 'reduced', ff: 'fat free', lf: 'low fat', nf: 'nonfat',
-    ppr: 'paper', twl: 'towels', twls: 'towels', tlt: 'toilet', tsu: 'tissue', dtrg: 'detergent', gr: 'grain', dmstc: 'domestic', distc: 'domestic', dnstc: 'domestic', dinstc: 'domestic', dmsts: 'domestic', dmst: 'domestic', dom: 'domestic', crsh: 'crushed', crush: 'crushed', flt: 'fillet', fllt: 'fillet', sfd: 'seafood', slmn: 'salmon', shrmp: 'shrimp', tky: 'turkey', trky: 'turkey', bcn: 'bacon', saus: 'sausage', sau: 'sausage', pprni: 'pepperoni', hotdg: 'hot dogs',
+    ppr: 'paper', twl: 'towels', twls: 'towels', tlt: 'toilet', tsu: 'tissue', dtrg: 'detergent', gr: 'grain', dmstc: 'domestic', distc: 'domestic', dnstc: 'domestic', dinstc: 'domestic', dmsts: 'domestic', dmst: 'domestic', dom: 'domestic', crsh: 'crushed', crush: 'crushed', flt: 'fillet', fllt: 'fillet', sce: 'sauce', sauc: 'sauce', sce: 'sauce', pepercrn: 'peppercorn', pprcrn: 'peppercorn', pepcrn: 'peppercorn', crn: 'corn', jasm: 'jasmine', jsmn: 'jasmine', brc: 'broccoli', broc: 'broccoli', brcl: 'broccoli', chix: 'chicken', chx: 'chicken', erl: 'earl', dcf: 'decaf', decf: 'decaf', yogrt: 'yogurt', ygrt: 'yogurt', yog: 'yogurt', ygt: 'yogurt', grk: 'greek', van: 'vanilla', vnl: 'vanilla', nf: 'nonfat', chocolte: 'chocolate', choc: 'chocolate', chc: 'chocolate', orgnl: 'original', orig: 'original', grndr: 'grinder', blck: 'black', blk: 'black', cnut: 'coconut', cofe: 'coffee', cof: 'coffee', cr: 'creamer', crmr: 'creamer', strwbry: 'strawberry', strbry: 'strawberries', straw: 'strawberries', mtica: 'mutica', reg: 'regular', gra: 'grated', grtd: 'grated', chnk: 'chunk', lt: 'light', cinn: 'cinnamon', cin: 'cinnamon', thck: 'thick', rld: 'rolled', rold: 'rolled', virgl: 'virgils', clmntn: 'clementine', ylw: 'yellow', yel: 'yellow', wht: 'white', grn: 'green', rd: 'red', avo: 'avocado', avcd: 'avocado', avoc: 'avocado', sfd: 'seafood', slmn: 'salmon', shrmp: 'shrimp', tky: 'turkey', trky: 'turkey', bcn: 'bacon', saus: 'sausage', sau: 'sausage', pprni: 'pepperoni', hotdg: 'hot dogs',
     rce: 'rice', ric: 'rice', bns: 'beans', blk: 'black', pnto: 'pinto', chkpea: 'chickpeas', brth: 'broth', stck: 'stock', flr: 'flour', sgr: 'sugar', slt: 'salt', vin: 'vinegar', hny: 'honey',
   };
   // Units and sizes to drop from names.
@@ -186,6 +193,7 @@
     'sage parsley cilantro basil thyme rosemary dill mint scallion scallions chives asparagus avocado avocados hass rockfish fillet tilapia cod salmon trout halibut shrimp ' +
     'bagged bag crush barilla idaho russet medley vine heirloom roma crushed diced paste wedge domestic parm parmesan flip yogurt chobani beans northern pinto kidney navy wine pinot noir merlot cabernet chardonnay ' +
     'vegetable fruit sandwich deli dozen orange grape apple banana lemon lime tomato potato onion carrot pepper strawberry blueberry raspberry cookie cracker').split(/\s+/);
+  FOOD_WORDS.push(...'apples apricots artichoke arugula asparagus avocados bananas basil beets berries blackberries blueberries bok choy broccoli brussels sprouts cabbage cantaloupe carrots cauliflower celery chard cherries chives cilantro clementines clementine coconut collard corn cranberries cucumber cucumbers dates dill eggplant endive fennel figs garlic ginger grapefruit grapes greens guava herbs honeydew jalapeno jalapenos kale kiwi leeks lemons lettuce limes mandarins mango mangoes melon mint mushrooms mushroom nectarines okra olives onions oranges oregano papaya parsnips peaches pears peas peppers persimmon pineapple plantains plums pomegranate potatoes pumpkin radish radishes raspberries rhubarb romaine rosemary rutabaga scallions shallots spinach sprouts squash strawberries strawberry tangerines thyme tomatillos tomatoes turnips watercress watermelon yams zucchini portabella portobello shiitake cremini crimini gala fuji honeycrisp granny smith bartlett navel valencia cherry grape heirloom ribeye sirloin tenderloin brisket chuck roast ribs flank skirt strip tbone filet meatballs bratwurst chorizo kielbasa prosciutto pastrami corned rotisserie cutlets tenders nuggets patties burger burgers veal venison bison duck anchovies clams lobster mussels oysters scallops trout catfish halibut mahi swordfish haddock pollock flounder cottage ricotta mascarpone gouda havarti muenster colby monterey jack pepper jack asiago romano gruyere camembert goat creamer halfandhalf buttermilk whipped sour skim lowfat fatfree nonfat greek icelandic oatmilk rice jasmine basmati quinoa couscous barley oats oatmeal granola cereal flour sugar salt pepper peppercorn peppercorns spices cumin paprika turmeric cinnamon nutmeg cloves cardamom chili chile chiles chipotle cayenne garlic powder onion vanilla extract baking soda powder yeast cornmeal cornstarch breadcrumbs panko pasta spaghetti penne macaroni noodles ramen udon soba lasagna ravioli tortellini gnocchi beans lentils chickpeas black pinto kidney cannellini garbanzo refried oil olive canola vegetable sesame avocado coconut vinegar balsamic soy sauce tamari hoisin oyster sriracha ketchup mustard mayo mayonnaise relish salsa pesto marinara alfredo dressing ranch caesar vinaigrette honey syrup jam jelly preserves peanut nutella hummus guacamole bbq barbecue teriyaki worcestershire tahini miso soup broth stock bouillon chowder chili beans canned diced crushed paste puree sauce chips pretzels popcorn crackers nuts almonds cashews peanuts pecans walnuts pistachios trail mix raisins cookies candy chocolate gum mints bars granola protein snack water sparkling seltzer soda cola juice lemonade tea coffee espresso kombucha milkshake smoothie beer wine frozen ice cream pizza waffles fries tots vegetables bagel english muffin sourdough baguette ciabatta brioche rye wheat multigrain croissant tortilla wrap pita naan tofu tempeh seitan yogurt yoghurt cheese butter eggs milk sweetarts skittles reeses snickers oreo oreos cheerios doritos tostitos lays ritz goldfish chobani yoplait dannon tillamook kraft heinz hellmanns barilla goya progresso campbells nabisco kelloggs quaker silk horizon fairlife bigelow twinings lipton mccormick morton domino clementine sushi nori wasabi kimchi'.split(' '));
   const FOOD = new Set(FOOD_WORDS);
   const BY_LEN = {};
   FOOD_WORDS.forEach((w) => { (BY_LEN[w.length] = BY_LEN[w.length] || []).push(w); });
@@ -239,6 +247,7 @@
     if (sub) return { word: sub, food: true };
     return { word: w, food: false };
   }
+  const DESCRIBERS = new Set('organic whole large small fresh baby sweet red green yellow white black brown sour heavy shredded sliced natural plain smoked salted unsalted roasted long extra mini everyone everything'.split(' '));
   function cleanName(raw) {
     let t = ' ' + raw.toLowerCase() + ' ';
     t = t.replace(SIZE, ' ').replace(/[^a-z0-9&' ]+/g, ' ').replace(/\b\d[a-z0-9]*\b/g, ' ').replace(/\s+/g, ' ').trim();
@@ -257,7 +266,9 @@
     while (fixed.length > 1 && fixed[fixed.length - 1].length <= 2 && !ABBR[fixed[fixed.length - 1]]) fixed.pop();
     while (fixed.length > 1 && fixed[0].length <= 2 && !ABBR[fixed[0]]) fixed.shift();
     const name = fixed.join(' ').replace(/\b[a-z]/g, (c) => c.toUpperCase());
-    return { name, food, words: fixed.length };
+    // "fresh", "organic", "large"… describe food but don't name it; a store slogan can be all describers
+    const noun = fixed.some((w) => FOOD.has(w) && !DESCRIBERS.has(w));
+    return { name, food, noun, words: fixed.length };
   }
   function wordy(name) {
     const letters = name.replace(/[^A-Za-z]/g, '');
@@ -267,10 +278,10 @@
   }
 
   // ---------- 4. Lines → items ----------
-  const SKIP = /\b(sub ?-?total|total|tax|vat|change|cash|card|visa|master|amex|discover|debit|credit|balance|tender|paid|payment|saving|savings|saved|discount|coupon|points|member|rewards|thank|receipt|approved|auth|ref|terminal|trans|store|manager|cashier|tel|phone|www|items? sold|tip|refund|rounding|bottle dep|deposit|crv|survey|feedback|return|policy|loyalty|you saved|price you pay)\b/i;
+  const SKIP = /\b(sub ?-?total|total|tax|vat|change|cash|card|visa|master|amex|discover|debit|credit|balance|tender|paid|payment|saving|savings|saved|discount|coupon|points|member|rewards|thank|receipt|approved|auth|ref|terminal|trans|store|manager|cashier|tel|phone|www|items? sold|refund|rounding|bottle dep|deposit|crv|survey|feedback|return|policy|loyalty|you saved|price you pay|continued|entry method|issuer|aid|tvr|tsi|mid|tid|seq)\b/i;
   const HOUSEHOLD = /soap|detergent|paper|towel|tissue|toilet|foil|plastic wrap|trash|bags?\b|bleach|clean|battery|batteries|sponge|shampoo|conditioner|toothpaste|toothbrush|deodorant|razor|diaper|wipes|napkin|candle|bulb|lotion|vitamin|medicine|pet food|dog food|cat food|litter/i;
   // A price at the end of a line, allowing common OCR slips (O for 0, S for 5, comma or space for the point).
-  const PRICE_END = /(?:^|\s)[$£€]?\s?(-?[0-9OoSsIl]{1,4})\s?[.,:]\s?([0-9OoSsIl]{2})\s*(?:[A-Z]{1,2}|\*|-)?\s*$/;
+  const PRICE_END = /(?:^|\s)[$£€]?\s?(-?[0-9OoSsIl]{1,4})\s?[.,:]\s?([0-9OoSsIl]{2})(?:\s*(?:[A-Z]{1,2}|\*|-)){0,2}\s*$/;
   const toNum = (s) => s.replace(/[Oo]/g, '0').replace(/[Ss]/g, '5').replace(/[Il]/g, '1');
   const WEIGHT = /(\d+(?:[.,]\d+)?)\s?(?:lb|lbs|kg)\s?@\s?[$£€]?\s?\d+[.,]\d{2}/i;
   const DETAIL_WORDS = /\b(lb|lbs|kg|oz|ea|each|net|wt|for|at|reg|regular|price|sale|with|card|save|saved|bogo|off|qty|buy|get|free|limit|mix|match|and|per)\b/gi;
@@ -281,7 +292,8 @@
   // Store-brand and store-code prefixes that are not part of what the item is.
   const BRANDS = new Set(['pub', 'pbx', 'phx', 'pox', 'oublix', 'pubiix', 'publlx', 'pbk', 'pdx', 'publix', 'gv', 'gw', 'ks', 'kirkland', 'kroger', 'krg', 'hef', 'heb', 'tj', 'tjs', 'mm', 'wf', 'wfm', '365', 'sig', 'ss', 'fl', 'grt', 'gvl']);
   // Header and footer lines: address, phone, store info.
-  const HEADER = /\(\d{3}\)|\d{3}-\d{4}|\b[A-Z]{2},?\s+\d{5}\b|\b(shopping|center|plaza|blvd|street|avenue|highway|suite|store|manager|age verified|verified|welcome|open|hours|www|\.com)\b/i;
+  const SECTION = /^\s*(grocery|groceries|produce|produce dept|dairy|meat|meats|bulk|deli|bakery|frozen|frozen foods|specialty foods|markets kitchen|general merchandise|health ?& ?beauty|floral|household|seafood|beer ?& ?wine|beverages|snacks|refrigerated|reusable bag sal)\s*$/i;
+  const HEADER = /^\s*\d{2,6}\s+[A-Za-z]+.*\b(st|rd|ave|dr|ln|blvd|way|hwy|pkwy|road|drive|lane)\b\.?\s*$|\(\d{3}\)|\d{3}-\d{4}|\b[A-Z]{2},?\s+\d{5}\b|\b(shopping|center|plaza|blvd|street|avenue|highway|suite|store|manager|age verified|verified|welcome|open|hours|www|\.com)\b/i;
   // A line that only describes the item above it: "1 @ 3 for $6.00", "$0.99 x 2", "$5.49/lb x 1.26 lb", "2.00".
   const looksDetail = (t) => {
     const letters = t.replace(DETAIL_WORDS, ' ').replace(/\b(x|lb|lbs|oz|kg|ea)\b/gi, ' ').replace(/[^A-Za-z]/g, '');
@@ -293,13 +305,14 @@
   // reader misses or misaligns, so an item is found from its NAME line; the price is a bonus.
   function parse(rows, place) {
     const items = [];
-    let last = null, started = false;
-    for (const row of rows) {
+    let last = null, started = false, afterTotal = false, pre = null;
+    for (let ri = 0; ri < rows.length; ri++) {
+      const row = rows[ri];
       let line = row.text.replace(/[|_~=*#\[\]{}"“”'`!;]+/g, ' ').replace(/\s+/g, ' ').trim();
       if (!line) continue;
-      if (/\b(sub ?-?total|total)\b/i.test(line) && started) break; // items end at the subtotal
+      if (/\b(sub ?-?total|total)\b/i.test(line)) { if (items.filter((i) => i.price != null).length >= 2) afterTotal = true; last = null; continue; } // after the total: card, policy and survey text
       if (row.conf < 30) { last = null; continue; }
-      if (SKIP.test(line) || HEADER.test(line)) { if (!/you saved/i.test(line)) last = null; continue; }
+      if (SECTION.test(line) || SKIP.test(line) || HEADER.test(line)) { if (!/you saved/i.test(line)) last = null; continue; }
       const m = PRICE_END.exec(line);
       const body = m ? line.slice(0, m.index).trim() : line;
       if (looksDetail(body)) {
@@ -321,12 +334,27 @@
       if (letters.length < 3 || (!c.food && !wordy(c.name))) { last = null; continue; }
       const household = HOUSEHOLD.test(c.name) || HOUSEHOLD.test(body);
       // Before the first real item, only lines with a known food word count (skips the store's header).
-      if (!started && !c.food && !household) continue;
+      const nextT = rows[ri + 1] ? rows[ri + 1].text : '';
+      const nextIsDetail = /\d/.test(nextT) && looksDetail(nextT.replace(PRICE_END, ''));
+      // the item list starts at the first food line that looks like an item: it has a price, a product code, or a detail line under it
+      if (!started && !(c.noun && (m || /\d{4,}/.test(body) || nextIsDetail || /\s(ft|f|t|n|tf|fn|nf)\s*[:.]?\s*$/i.test(body))) && !household) {
+        pre = c.noun && wordy(c.name) && row.conf >= 50 ? { c, ri } : null; // may be the first item, if the next line starts the list
+        continue;
+      }
+      if (!started && pre && pre.ri === ri - 1) {
+        const [pc, pl, pd] = place([pre.c.name.toLowerCase()]);
+        items.push({ name: pre.c.name, qty: 1, unit: 'item', cat: pc, loc: pl, exp: pd, price: null, skip: false, unsure: false, on: true });
+      }
+      if (afterTotal && !(m && c.noun)) { last = null; continue; }
       const strong = c.food > 0 || (row.conf >= 70 && started);
       if (!strong && !household) { last = null; continue; }
       started = true;
       let price = null;
       if (m) { const pr = toPrice(m[1], m[2]); if (pr > 0 && pr < 500) price = pr; }
+      // second line of a long name ("MB 2% LOW FAT MILK" / "HALF GALLON"): no price, no code, no tax flag, right after a priced item
+      if (!m && !nextIsDetail && last && last.price != null && !last.cont && c.words <= 2 && !/\d{4,}/.test(body) && !/\s(ft|f|t|n|tf|fn)\s*$/i.test(body) && !household) {
+        last.name = last.name + ' ' + c.name; last.cont = true; continue;
+      }
       const prev = items[items.length - 1];
       if (prev && prev.name.toLowerCase() === c.name.toLowerCase()) { prev.qty += 1; last = prev; continue; }
       const [cat, loc, days] = place([c.name.toLowerCase()]);
