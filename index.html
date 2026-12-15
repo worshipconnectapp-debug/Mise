@@ -119,6 +119,7 @@ a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-800)}
 
 <label onClick="{{ shoot }}" style="display:block;position:relative;flex:1;border:0;padding:0;cursor:pointer;border-radius:36px;overflow:hidden;background:radial-gradient(circle at 50% 45%, var(--color-neutral-700), var(--color-neutral-900) 75%)">
 <sc-if value="{{ showPhotoPick }}" hint-placeholder-val="{{ true }}"><input type="file" accept="image/*" aria-label="Take a photo of a barcode" onChange="{{ onPhoto }}" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:3"></sc-if>
+<sc-if value="{{ receiptMode }}" hint-placeholder-val="{{ false }}"><input type="file" accept="image/*" capture="environment" aria-label="Take a photo of the receipt" onChange="{{ onPhoto }}" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:3"></sc-if>
 {{ camView }}
 <sc-if value="{{ showFakeItem }}" hint-placeholder-val="{{ true }}"><div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-4deg);width:190px;padding:16px 18px 10px;background:var(--color-neutral-100);border-radius:18px;display:flex;flex-direction:column;align-items:center;gap:6px;opacity:{{ labelOpacity }}">
 <div style="width:100%;height:70px;background:repeating-linear-gradient(90deg,#201e1d 0 2px,transparent 2px 4px,#201e1d 4px 7px,transparent 7px 9px,#201e1d 9px 10px,transparent 10px 13px)"></div>
@@ -689,7 +690,7 @@ class Component extends DCLogic {
     this._last = { draft: st.draft, items: st.items, list: st.list, planned: st.planned };
     this.syncCam();
   }
-  camWanted() { const s = this.state; return s.screen === 'scan' && !s.receipt; }
+  camWanted() { const s = this.state; return s.screen === 'scan' && s.scanMode === 'item' && !s.receipt; }
   syncCam() {
     const w = this.camWanted();
     if (w && !this.stream && !this.camStarting && this.state.cam === 'off') this.startCam();
@@ -990,14 +991,14 @@ class Component extends DCLogic {
       scanTitle: s.session ? s.session + ' added' : rm ? 'Scan receipt' : 'Scan',
       receiptMode: rm, itemMode: !rm, frameInset: rm ? '3% 9%' : '16% 10%',
       scanModes: [['item', 'Product'], ['receipt', 'Receipt']].map(([k, label]) => ({ label, bg: s.scanMode === k ? 'var(--color-accent)' : 'transparent', fg: s.scanMode === k ? 'var(--color-bg)' : 'var(--color-neutral-100)', pick: () => this.setState({ scanMode: k, phase: 'idle', manualCode: '', rcCarry: null }) })),
-      scanHint: rm ? (s.rcCarry ? s.rcCarry.length + ' items so far. Now snap the next part of the receipt — a little overlap is fine' : s.cam === 'live' ? 'Fit the receipt in the frame, flat and well lit, then tap. Long receipt? Do the top part first' : 'Tap the frame to snap the receipt, flat and well lit. Long receipt? Do the top part first')
+      scanHint: rm ? (s.rcCarry ? s.rcCarry.length + ' items so far. Tap to photograph the next part — a little overlap is fine' : 'Tap to photograph the receipt, flat and well lit. Long receipt? Do it in parts. (The barcode on a receipt is the store’s own number, so Mise reads the printed items instead.)')
         : s.cam === 'live' ? 'Point at a barcode — it scans by itself'
         : s.cam === 'starting' ? 'Starting the camera… allow camera access if asked'
         : s.cam === 'blocked' ? 'Camera is off for Mise — tap the frame to snap a photo instead, or type the digits'
         : 'Tap the frame to snap the barcode with your camera, or type the digits',
       frameLabel: rm ? 'Read receipt' : s.cam === 'live' ? 'Camera view' : 'Take a photo of a barcode',
       showFakeItem: !rm && s.cam !== 'live',
-      showPhotoPick: s.cam !== 'live' && s.cam !== 'starting',
+      showPhotoPick: !rm && s.cam !== 'live' && s.cam !== 'starting',
       camView: React.createElement('video', { ref: this.setVideo, muted: true, playsInline: true, autoPlay: true, 'aria-hidden': true, style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: s.cam === 'live' ? 'block' : 'none' } }),
       onPhoto: (e) => this.onPhoto(e),
       manualPh: rm ? 'Receipt number' : 'Type the digits',
