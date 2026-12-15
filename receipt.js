@@ -10,6 +10,7 @@
     const W = src.videoWidth || src.naturalWidth || src.width, H = src.videoHeight || src.naturalHeight || src.height;
     let sx = 0, sy = 0, w = W, h = H;
     if (crop) { sx = crop.x; sy = crop.y; w = crop.w; h = crop.h; }
+    else { const pc = paperBounds(src, W, H); if (pc) { sx = pc.x; w = pc.w; } }
     const k = Math.min(3, 2000 / w);
     const cw = Math.round(w * k), ch = Math.round(h * k);
     const cv = document.createElement('canvas');
@@ -32,6 +33,20 @@
       }
     }
     const r = Math.max(8, Math.round(cw / 60)), K = 0.2, R = 128;
+    // Background mask: where the wider neighbourhood is dark (table, wood, floor), it is not paper.
+    // Text on paper is small, so the area around it stays bright; turn everything else white.
+    let otsu = 0;
+    { const hist = new Uint32Array(256); for (let i = 0; i < n; i++) hist[g[i] | 0]++;
+      let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+      let sB = 0, wB = 0, best = 0;
+      for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break; sB += t * hist[t];
+        const mB = sB / wB, mF = (sum - sB) / wF, b = wB * wF * (mB - mF) * (mB - mF); if (b > best) { best = b; otsu = t; } } }
+    const R2 = Math.max(20, Math.round(cw / 25));
+    const bgMean = (x, y) => {
+      const y0 = Math.max(0, y - R2), y1 = Math.min(ch, y + R2 + 1), x0 = Math.max(0, x - R2), x1 = Math.min(cw, x + R2 + 1);
+      return (S[y1 * (cw + 1) + x1] - S[y0 * (cw + 1) + x1] - S[y1 * (cw + 1) + x0] + S[y0 * (cw + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+    };
+    const useMask = !prepare.noMask && otsu > 60 && otsu < 200;
     const out = ctx.createImageData(cw, ch), o = out.data;
     for (let y = 0; y < ch; y++) {
       const y0 = Math.max(0, y - r), y1 = Math.min(ch, y + r + 1);
@@ -42,12 +57,40 @@
         const mean = (S[a] - S[b] - S[c] + S[e]) / cnt;
         const sd = Math.sqrt(Math.max(0, (Q[a] - Q[b] - Q[c] + Q[e]) / cnt - mean * mean));
         const t = mean * (1 + K * (sd / R - 1));
-        const v = g[y * cw + x] > t ? 255 : 0, j = (y * cw + x) * 4;
+        const v = (g[y * cw + x] > t || (useMask && bgMean(x, y) < otsu * 0.85)) ? 255 : 0, j = (y * cw + x) * 4;
         o[j] = o[j + 1] = o[j + 2] = v; o[j + 3] = 255;
       }
     }
     ctx.putImageData(out, 0, 0);
     return deskew(cv);
+  }
+
+  // Find the receipt paper's left and right edges, so the table or background beside it
+  // (wood grain, shadows) is never read as letters. Paper = columns that are mostly bright.
+  function paperBounds(src, W, H) {
+    const sw = 240, sh = Math.max(1, Math.round(H * sw / W));
+    const c = document.createElement('canvas'); c.width = sw; c.height = sh;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(src, 0, 0, W, H, 0, 0, sw, sh);
+    const d = x.getImageData(0, 0, sw, sh).data, n = sw * sh, lum = new Uint8Array(n);
+    const hist = new Uint32Array(256);
+    for (let i = 0, j = 0; i < n; i++, j += 4) { const v = (0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2]) | 0; lum[i] = v; hist[v]++; }
+    // Otsu threshold between paper and background
+    let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+    let sB = 0, wB = 0, best = 0, T = 160;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break;
+      sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF, between = wB * wF * (mB - mF) * (mB - mF);
+      if (between > best) { best = between; T = t; }
+    }
+    const paper = new Float32Array(sw);
+    for (let xx = 0; xx < sw; xx++) { let b = 0; for (let y = 0; y < sh; y++) if (lum[y * sw + xx] > T) b++; paper[xx] = b / sh; }
+    // longest run of columns that are at least 15% paper
+    let bs = -1, bl = 0;
+    for (let i = 0; i < sw;) { if (paper[i] < 0.15) { i++; continue; } let j = i; while (j < sw && paper[j] >= 0.15) j++; if (j - i > bl) { bl = j - i; bs = i; } i = j; }
+    if (bs < 0 || bl < sw * 0.2 || bl > sw * 0.97) return null; // no clear paper, or the paper fills the photo
+    const m = Math.round(sw * 0.04), x0 = Math.max(0, bs - m), x1 = Math.min(sw, bs + bl + m);
+    return { x: Math.round(x0 * W / sw), w: Math.round((x1 - x0) * W / sw) };
   }
 
   // Straighten a tilted receipt: try small angles and keep the one where the text rows line up best
@@ -122,7 +165,7 @@
     jce: 'juice', juc: 'juice', oj: 'orange juice', h2o: 'water', wtr: 'water', sprklng: 'sparkling', spk: 'sparkling', cof: 'coffee', cff: 'coffee', grnd_cof: 'ground coffee',
     chp: 'chips', chps: 'chips', tortl: 'tortillas', sdwch: 'sandwich', bgl: 'bagels', bgls: 'bagels', eng: 'english', mfn: 'muffins', ckie: 'cookies', ckies: 'cookies', crkr: 'crackers', crkrs: 'crackers',
     lg: 'large', lrg: 'large', xl: 'extra large', dz: 'dozen', doz: 'dozen', frsh: 'fresh', rstd: 'roasted', smkd: 'smoked', sltd: 'salted', unsltd: 'unsalted', rdcd: 'reduced', ff: 'fat free', lf: 'low fat', nf: 'nonfat',
-    ppr: 'paper', twl: 'towels', twls: 'towels', tlt: 'toilet', tsu: 'tissue', dtrg: 'detergent', gr: 'grain', dmstc: 'domestic', dmst: 'domestic', dom: 'domestic', crsh: 'crushed', crush: 'crushed', flt: 'fillet', fllt: 'fillet', sfd: 'seafood', slmn: 'salmon', shrmp: 'shrimp', tky: 'turkey', trky: 'turkey', bcn: 'bacon', saus: 'sausage', sau: 'sausage', pprni: 'pepperoni', hotdg: 'hot dogs',
+    ppr: 'paper', twl: 'towels', twls: 'towels', tlt: 'toilet', tsu: 'tissue', dtrg: 'detergent', gr: 'grain', dmstc: 'domestic', distc: 'domestic', dnstc: 'domestic', dinstc: 'domestic', dmsts: 'domestic', dmst: 'domestic', dom: 'domestic', crsh: 'crushed', crush: 'crushed', flt: 'fillet', fllt: 'fillet', sfd: 'seafood', slmn: 'salmon', shrmp: 'shrimp', tky: 'turkey', trky: 'turkey', bcn: 'bacon', saus: 'sausage', sau: 'sausage', pprni: 'pepperoni', hotdg: 'hot dogs',
     rce: 'rice', ric: 'rice', bns: 'beans', blk: 'black', pnto: 'pinto', chkpea: 'chickpeas', brth: 'broth', stck: 'stock', flr: 'flour', sgr: 'sugar', slt: 'salt', vin: 'vinegar', hny: 'honey',
   };
   // Units and sizes to drop from names.
@@ -141,7 +184,7 @@
     'chickpeas lentils hummus tofu organic whole large small fresh baby sweet red green yellow white black brown vanilla cinnamon yeast baking cocoa syrup maple sour heavy whipping shredded sliced natural greek plain smoked salted unsalted roasted ' +
     'ziti penne rigatoni linguine fettuccine macaroni rotini farfalle orzo lasagna spaghetti noodles pasta rice grain long ' +
     'sage parsley cilantro basil thyme rosemary dill mint scallion scallions chives asparagus avocado avocados hass rockfish fillet tilapia cod salmon trout halibut shrimp ' +
-    'crush barilla idaho russet medley vine heirloom roma crushed diced paste wedge domestic parm parmesan flip yogurt chobani beans northern pinto kidney navy wine pinot noir merlot cabernet chardonnay ' +
+    'bagged bag crush barilla idaho russet medley vine heirloom roma crushed diced paste wedge domestic parm parmesan flip yogurt chobani beans northern pinto kidney navy wine pinot noir merlot cabernet chardonnay ' +
     'vegetable fruit sandwich deli dozen orange grape apple banana lemon lime tomato potato onion carrot pepper strawberry blueberry raspberry cookie cracker').split(/\s+/);
   const FOOD = new Set(FOOD_WORDS);
   const BY_LEN = {};
@@ -170,7 +213,8 @@
     if (FOOD.has(w)) return { word: w, food: true };
     if (ABBR[w]) return { word: ABBR[w], food: true };
     let o = OCR_FIX(w);
-    if (o[0] === 'l' && FOOD.has('i' + o.slice(1))) o = 'i' + o.slice(1);
+    // first letters the reader confuses: l/i, D/O, R/B, C/G, Q/O
+    for (const [a, b] of [['l', 'i'], ['d', 'o'], ['r', 'b'], ['c', 'g'], ['q', 'o'], ['o', 'd'], ['h', 'w'], ['u', 'w'], ['t', 'c'], ['b', 'g'], ['f', 'o']]) if (o[0] === a && FOOD.has(b + o.slice(1))) { o = b + o.slice(1); break; }
     if (FOOD.has(o)) return { word: o, food: true };
     if (ABBR[o]) return { word: ABBR[o], food: true };
     if (o.length < 4) return { word: w, food: false };
@@ -179,7 +223,8 @@
     for (let L = o.length - max; L <= o.length + max; L++) {
       for (const c of BY_LEN[L] || []) {
         const dd = dist(o, c, max);
-        if (dd < bd || (dd === bd && best && c[0] === o[0] && best[0] !== o[0])) { bd = dd; best = c; }
+        const better = best && c[0] === o[0] && (best[0] !== o[0] || (c.length === o.length && best.length !== o.length));
+        if (dd < bd || (dd === bd && better)) { bd = dd; best = c; }
       }
     }
     if (best && bd <= max && best[0] === o[0]) return { word: best, food: true };
@@ -199,6 +244,12 @@
     t = t.replace(SIZE, ' ').replace(/[^a-z0-9&' ]+/g, ' ').replace(/\b\d[a-z0-9]*\b/g, ' ').replace(/\s+/g, ' ').trim();
     let words = t.split(' ').filter(Boolean);
     while (words.length > 1 && (/^(ft|tf|fn|fr|rt|tort|tor|ff)$/.test(words[words.length - 1]) || (words[words.length - 1].length <= 2 && !ABBR[words[words.length - 1]]))) words.pop();
+    const fi = words.findIndex((w, i) => i > 0 && /^(ft|fe|tf|fr)$/.test(w)); // tax flag column: the name ends before it
+    if (fi > 0) words = words.slice(0, fi);
+    while (words.length > 2 && words[0].length === 4 && !FOOD.has(words[0]) && !ABBR[words[0]] && !BRANDS.has(words[0]) && (FOOD.has(words[1]) || FOOD.has(OCR_FIX(words[1])))) words.shift();
+    const bi = words.slice(0, 4).findIndex((w, i) => i > 0 && BRANDS.has(w) && !words.slice(0, i).some((v) => FOOD.has(v) || ABBR[v]));
+    if (bi > 0 && words.length > bi + 1) words = words.slice(bi);
+    while (words.length > 2 && words[0].length <= 3 && !FOOD.has(words[0]) && !ABBR[words[0]] && !BRANDS.has(words[0]) && (FOOD.has(words[1]) || BRANDS.has(words[1]) || ABBR[words[1]] || words[2] && (FOOD.has(words[2]) || BRANDS.has(words[2])))) words.shift();
     while (words.length > 1 && (BRANDS.has(words[0]) || (words[0].length <= 2 && !ABBR[words[0]]))) words.shift();
     let food = 0;
     const fixed = words.map((w) => { const f = fixWord(w); if (f.food) food++; return f.word; });
@@ -228,7 +279,7 @@
   const QTY = /^(\d{1,2})\s*(?:x|@|×)\s*(?:[$£€]?\d+[.,]\d{2}\s*(?:ea|each)?\s*)?/i;
 
   // Store-brand and store-code prefixes that are not part of what the item is.
-  const BRANDS = new Set(['pub', 'pbx', 'phx', 'publix', 'gv', 'gw', 'ks', 'kirkland', 'kroger', 'krg', 'hef', 'heb', 'tj', 'tjs', 'mm', 'wf', 'wfm', '365', 'sig', 'ss', 'fl', 'grt', 'gvl']);
+  const BRANDS = new Set(['pub', 'pbx', 'phx', 'pox', 'oublix', 'pubiix', 'publlx', 'pbk', 'pdx', 'publix', 'gv', 'gw', 'ks', 'kirkland', 'kroger', 'krg', 'hef', 'heb', 'tj', 'tjs', 'mm', 'wf', 'wfm', '365', 'sig', 'ss', 'fl', 'grt', 'gvl']);
   // Header and footer lines: address, phone, store info.
   const HEADER = /\(\d{3}\)|\d{3}-\d{4}|\b[A-Z]{2},?\s+\d{5}\b|\b(shopping|center|plaza|blvd|street|avenue|highway|suite|store|manager|age verified|verified|welcome|open|hours|www|\.com)\b/i;
   // A line that only describes the item above it: "1 @ 3 for $6.00", "$0.99 x 2", "$5.49/lb x 1.26 lb", "2.00".
@@ -247,7 +298,7 @@
       let line = row.text.replace(/[|_~=*#\[\]{}"“”'`!;]+/g, ' ').replace(/\s+/g, ' ').trim();
       if (!line) continue;
       if (/\b(sub ?-?total|total)\b/i.test(line) && started) break; // items end at the subtotal
-      if (row.conf < 45) { last = null; continue; }
+      if (row.conf < 30) { last = null; continue; }
       if (SKIP.test(line) || HEADER.test(line)) { if (!/you saved/i.test(line)) last = null; continue; }
       const m = PRICE_END.exec(line);
       const body = m ? line.slice(0, m.index).trim() : line;
@@ -265,6 +316,7 @@
         continue;
       }
       const c = cleanName(body);
+      if (row.conf < 45 && !c.food) { last = null; continue; } // unsure lines only count if they name a known food
       const letters = c.name.replace(/[^A-Za-z]/g, '');
       if (letters.length < 3 || (!c.food && !wordy(c.name))) { last = null; continue; }
       const household = HOUSEHOLD.test(c.name) || HOUSEHOLD.test(body);
