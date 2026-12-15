@@ -47,7 +47,36 @@
       }
     }
     ctx.putImageData(out, 0, 0);
-    return cv;
+    return deskew(cv);
+  }
+
+  // Straighten a tilted receipt: try small angles and keep the one where the text rows line up best
+  // (dark pixels bunch into the fewest, sharpest rows). Tesseract splits a name from its price when rows slope.
+  function deskew(cv) {
+    const cw = cv.width, ch = cv.height, f = Math.min(1, 600 / cw);
+    const sw = Math.round(cw * f), sh = Math.round(ch * f);
+    const sm = document.createElement('canvas'); sm.width = sw; sm.height = sh;
+    const sc = sm.getContext('2d', { willReadFrequently: true });
+    sc.drawImage(cv, 0, 0, sw, sh);
+    const d = sc.getImageData(0, 0, sw, sh).data, xs = [], ys = [];
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) if (d[(y * sw + x) * 4] < 128) { xs.push(x); ys.push(y); }
+    if (xs.length < 50) return cv;
+    const score = (deg) => {
+      const a = deg * Math.PI / 180, sn = Math.sin(a), cs = Math.cos(a), off = sw, bins = new Float32Array(sh + 2 * sw);
+      for (let i = 0; i < xs.length; i++) { const b = Math.round(ys[i] * cs - xs[i] * sn) + off; if (b >= 0 && b < bins.length) bins[b]++; }
+      let v = 0; for (let i = 0; i < bins.length; i++) v += bins[i] * bins[i];
+      return v;
+    };
+    let best = 0, bestS = score(0);
+    for (let deg = -12; deg <= 12; deg += 0.5) { const sc2 = score(deg); if (sc2 > bestS) { bestS = sc2; best = deg; } }
+    for (let deg = best - 0.4; deg <= best + 0.4; deg += 0.1) { const sc2 = score(deg); if (sc2 > bestS) { bestS = sc2; best = deg; } }
+    if (Math.abs(best) < 0.3) return cv;
+    const out = document.createElement('canvas'); out.width = cw; out.height = ch;
+    const oc = out.getContext('2d');
+    oc.fillStyle = '#fff'; oc.fillRect(0, 0, cw, ch);
+    oc.translate(cw / 2, ch / 2); oc.rotate(-best * Math.PI / 180); oc.translate(-cw / 2, -ch / 2);
+    oc.drawImage(cv, 0, 0);
+    return out;
   }
 
   // ---------- 2. Text recognition (Tesseract, loaded on first use, kept warm) ----------
@@ -84,7 +113,7 @@
     bnls: 'boneless', bnless: 'boneless', sknls: 'skinless', skls: 'skinless', grnd: 'ground', grd: 'ground', bf: 'beef', stk: 'steak',
     org: 'organic', orgnc: 'organic', whl: 'whole', mlk: 'milk', yog: 'yogurt', ygt: 'yogurt', yogrt: 'yogurt', chs: 'cheese', chse: 'cheese', chz: 'cheese',
     shrd: 'shredded', shred: 'shredded', mozz: 'mozzarella', parm: 'parmesan', ched: 'cheddar', chdr: 'cheddar', shrp: 'sharp',
-    brd: 'bread', bnna: 'bananas', bnn: 'bananas', bana: 'bananas', tom: 'tomato', toms: 'tomatoes', tmt: 'tomatoes', pot: 'potatoes', pots: 'potatoes', ptt: 'potatoes',
+    brd: 'bread', bnna: 'bananas', bnn: 'bananas', bana: 'bananas', tom: 'tomato', toms: 'tomatoes', tmt: 'tomato', pot: 'potatoes', pots: 'potatoes', ptt: 'potatoes',
     onio: 'onions', onin: 'onions', crrt: 'carrots', crt: 'carrots', lttc: 'lettuce', ltc: 'lettuce', rom: 'romaine', spin: 'spinach', brocc: 'broccoli', broc: 'broccoli',
     avo: 'avocado', avoc: 'avocado', strw: 'strawberries', strwb: 'strawberries', blub: 'blueberries', blbry: 'blueberries', rasp: 'raspberries', grp: 'grapes', grps: 'grapes', appl: 'apples', aple: 'apples', orng: 'oranges', lmn: 'lemons', 
     btr: 'butter', bttr: 'butter', crm: 'cream', hvy: 'heavy', whp: 'whipping', pnt: 'peanut', pb: 'peanut butter', jly: 'jelly',
@@ -93,7 +122,7 @@
     jce: 'juice', juc: 'juice', oj: 'orange juice', h2o: 'water', wtr: 'water', sprklng: 'sparkling', spk: 'sparkling', cof: 'coffee', cff: 'coffee', grnd_cof: 'ground coffee',
     chp: 'chips', chps: 'chips', tort: 'tortillas', tortl: 'tortillas', sdwch: 'sandwich', bgl: 'bagels', bgls: 'bagels', eng: 'english', mfn: 'muffins', ckie: 'cookies', ckies: 'cookies', crkr: 'crackers', crkrs: 'crackers',
     lg: 'large', lrg: 'large', xl: 'extra large', dz: 'dozen', doz: 'dozen', frsh: 'fresh', rstd: 'roasted', smkd: 'smoked', sltd: 'salted', unsltd: 'unsalted', rdcd: 'reduced', ff: 'fat free', lf: 'low fat', nf: 'nonfat',
-    sfd: 'seafood', slmn: 'salmon', shrmp: 'shrimp', tky: 'turkey', trky: 'turkey', bcn: 'bacon', saus: 'sausage', sau: 'sausage', pprni: 'pepperoni', hotdg: 'hot dogs',
+    ppr: 'paper', twl: 'towels', twls: 'towels', tlt: 'toilet', tsu: 'tissue', dtrg: 'detergent', sfd: 'seafood', slmn: 'salmon', shrmp: 'shrimp', tky: 'turkey', trky: 'turkey', bcn: 'bacon', saus: 'sausage', sau: 'sausage', pprni: 'pepperoni', hotdg: 'hot dogs',
     rce: 'rice', ric: 'rice', bns: 'beans', blk: 'black', pnto: 'pinto', chkpea: 'chickpeas', brth: 'broth', stck: 'stock', flr: 'flour', sgr: 'sugar', slt: 'salt', vin: 'vinegar', hny: 'honey',
   };
   // Units and sizes to drop from names.
@@ -163,7 +192,7 @@
   }
   function cleanName(raw) {
     let t = ' ' + raw.toLowerCase() + ' ';
-    t = t.replace(SIZE, ' ').replace(/[^a-z0-9&' ]+/g, ' ').replace(/\b\d+\b/g, ' ').replace(/\s+/g, ' ').trim();
+    t = t.replace(SIZE, ' ').replace(/[^a-z0-9&' ]+/g, ' ').replace(/\b\d[a-z0-9]*\b/g, ' ').replace(/\s+/g, ' ').trim();
     const words = t.split(' ').filter(Boolean);
     let food = 0;
     const fixed = words.map((w) => { const f = fixWord(w); if (f.food) food++; return f.word; });
