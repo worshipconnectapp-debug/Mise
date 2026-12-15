@@ -440,7 +440,7 @@ const RECEIPT = { store: 'Greenway Market', when: 'Today 17:42', code: '0412 778
   rl('Basmati Rice', 1, 'bag', 'dry', 'pantry', 365, 2.20),
   rl('Dish Soap', 1, 'bottle', 'other', null, null, 1.50, true),
 ] };
-const money = (n) => '£' + n.toFixed(2);
+const money = (n) => '$' + (n || 0).toFixed(2);
 const RC_TOTAL = RECEIPT.lines.reduce((a, l) => a + l.price, 0);
 let uid = 100;
 const MISE_KEY = 'mise.kitchen.v1';
@@ -713,7 +713,7 @@ class Component extends DCLogic {
       const seen = new Set(carry.map((l) => l.name.toLowerCase() + '|' + l.price));
       const lines = [...carry, ...fresh.filter((l) => !seen.has(l.name.toLowerCase() + '|' + l.price))];
       if (!lines.some((l) => l.on || l.unsure)) { this.setState({ phase: 'idle', ocrMsg: '', ocrPct: 0 }); return this.toast('Couldn’t find any items. Try a flat, well-lit photo of the whole receipt.'); }
-      const total = lines.reduce((a, l) => a + l.price, 0);
+      const total = lines.reduce((a, l) => a + (l.price || 0), 0);
       this.setState({ receipt: { lines, store: 'Your receipt', total }, rcCarry: null, phase: 'idle', ocrMsg: '', ocrPct: 0 });
     } catch (err) {
       this.setState({ phase: 'idle', ocrMsg: '', ocrPct: 0 });
@@ -926,7 +926,7 @@ class Component extends DCLogic {
       rcPreview: RECEIPT.lines.map(l => ({ name: l.name.toUpperCase(), price: money(l.price) })),
       receiptOpen: !!rcp, showFakeReceipt: rm && s.cam !== 'live', closeReceipt: () => this.setState({ receipt: null, rcCarry: null }),
       snapMore: () => this.setState((st) => ({ rcCarry: st.receipt.lines, receipt: null, phase: 'idle' })), saveReceipt: () => this.saveReceipt(),
-      rcKicker: rcp && rcp.store ? rcp.store + ' · ' + money(rcp.total || 0) : RECEIPT.store + ' · ' + RECEIPT.when + ' · ' + money(RC_TOTAL),
+      rcKicker: rcp && rcp.store ? rcp.store + (rcp.total ? ' · ' + money(rcp.total) : '') : RECEIPT.store + ' · ' + RECEIPT.when + ' · ' + money(RC_TOTAL),
       rcTitle: rcLines.length + ' items found',
       rcRows: rcLines.map((l, i) => ({
         name: l.name, ...tick(l.on), on: l.on, op: l.on ? 1 : 0.55,

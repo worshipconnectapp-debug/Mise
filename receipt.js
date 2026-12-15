@@ -120,9 +120,9 @@
     veg: 'vegetable', vgtbl: 'vegetable', frz: 'frozen', fz: 'frozen', frzn: 'frozen', icecrm: 'ice cream', crl: 'cereal', cer: 'cereal', grnla: 'granola', oatml: 'oatmeal',
     pst: 'pasta', spag: 'spaghetti', sce: 'sauce', sauc: 'sauce', ktchp: 'ketchup', mstrd: 'mustard', mayo: 'mayonnaise', drsg: 'dressing', drs: 'dressing',
     jce: 'juice', juc: 'juice', oj: 'orange juice', h2o: 'water', wtr: 'water', sprklng: 'sparkling', spk: 'sparkling', cof: 'coffee', cff: 'coffee', grnd_cof: 'ground coffee',
-    chp: 'chips', chps: 'chips', tort: 'tortillas', tortl: 'tortillas', sdwch: 'sandwich', bgl: 'bagels', bgls: 'bagels', eng: 'english', mfn: 'muffins', ckie: 'cookies', ckies: 'cookies', crkr: 'crackers', crkrs: 'crackers',
+    chp: 'chips', chps: 'chips', tortl: 'tortillas', sdwch: 'sandwich', bgl: 'bagels', bgls: 'bagels', eng: 'english', mfn: 'muffins', ckie: 'cookies', ckies: 'cookies', crkr: 'crackers', crkrs: 'crackers',
     lg: 'large', lrg: 'large', xl: 'extra large', dz: 'dozen', doz: 'dozen', frsh: 'fresh', rstd: 'roasted', smkd: 'smoked', sltd: 'salted', unsltd: 'unsalted', rdcd: 'reduced', ff: 'fat free', lf: 'low fat', nf: 'nonfat',
-    ppr: 'paper', twl: 'towels', twls: 'towels', tlt: 'toilet', tsu: 'tissue', dtrg: 'detergent', sfd: 'seafood', slmn: 'salmon', shrmp: 'shrimp', tky: 'turkey', trky: 'turkey', bcn: 'bacon', saus: 'sausage', sau: 'sausage', pprni: 'pepperoni', hotdg: 'hot dogs',
+    ppr: 'paper', twl: 'towels', twls: 'towels', tlt: 'toilet', tsu: 'tissue', dtrg: 'detergent', gr: 'grain', dmstc: 'domestic', dmst: 'domestic', dom: 'domestic', crsh: 'crushed', crush: 'crushed', flt: 'fillet', fllt: 'fillet', sfd: 'seafood', slmn: 'salmon', shrmp: 'shrimp', tky: 'turkey', trky: 'turkey', bcn: 'bacon', saus: 'sausage', sau: 'sausage', pprni: 'pepperoni', hotdg: 'hot dogs',
     rce: 'rice', ric: 'rice', bns: 'beans', blk: 'black', pnto: 'pinto', chkpea: 'chickpeas', brth: 'broth', stck: 'stock', flr: 'flour', sgr: 'sugar', slt: 'salt', vin: 'vinegar', hny: 'honey',
   };
   // Units and sizes to drop from names.
@@ -139,6 +139,9 @@
     'coffee tea juice water soda cola lemonade beer wine kombucha sparkling ' +
     'frozen pizza ice icecream gelato fries nuggets waffles dinner burrito dumplings ' +
     'chickpeas lentils hummus tofu organic whole large small fresh baby sweet red green yellow white black brown vanilla cinnamon yeast baking cocoa syrup maple sour heavy whipping shredded sliced natural greek plain smoked salted unsalted roasted ' +
+    'ziti penne rigatoni linguine fettuccine macaroni rotini farfalle orzo lasagna spaghetti noodles pasta rice grain long ' +
+    'sage parsley cilantro basil thyme rosemary dill mint scallion scallions chives asparagus avocado avocados hass rockfish fillet tilapia cod salmon trout halibut shrimp ' +
+    'crush barilla idaho russet medley vine heirloom roma crushed diced paste wedge domestic parm parmesan flip yogurt chobani beans northern pinto kidney navy wine pinot noir merlot cabernet chardonnay ' +
     'vegetable fruit sandwich deli dozen orange grape apple banana lemon lime tomato potato onion carrot pepper strawberry blueberry raspberry cookie cracker').split(/\s+/);
   const FOOD = new Set(FOOD_WORDS);
   const BY_LEN = {};
@@ -166,7 +169,8 @@
   function fixWord(w) {
     if (FOOD.has(w)) return { word: w, food: true };
     if (ABBR[w]) return { word: ABBR[w], food: true };
-    const o = OCR_FIX(w);
+    let o = OCR_FIX(w);
+    if (o[0] === 'l' && FOOD.has('i' + o.slice(1))) o = 'i' + o.slice(1);
     if (FOOD.has(o)) return { word: o, food: true };
     if (ABBR[o]) return { word: ABBR[o], food: true };
     if (o.length < 4) return { word: w, food: false };
@@ -182,7 +186,7 @@
     // receipt shorthand drops vowels: STRWBRY → strawberry, CHDR → cheddar
     let sub = null;
     for (const c of FOOD_WORDS) {
-      if (c[0] !== o[0] || c.length < o.length || o.length / c.length < 0.5) continue;
+      if (c[0] !== o[0] || c[c.length - 1] !== o[o.length - 1] || o.length < 4 || c.length < o.length || o.length / c.length < 0.5) continue;
       let i = 0;
       for (const ch of c) if (ch === o[i]) i++;
       if (i === o.length && (!sub || c.length < sub.length)) sub = c;
@@ -193,7 +197,9 @@
   function cleanName(raw) {
     let t = ' ' + raw.toLowerCase() + ' ';
     t = t.replace(SIZE, ' ').replace(/[^a-z0-9&' ]+/g, ' ').replace(/\b\d[a-z0-9]*\b/g, ' ').replace(/\s+/g, ' ').trim();
-    const words = t.split(' ').filter(Boolean);
+    let words = t.split(' ').filter(Boolean);
+    while (words.length > 1 && (/^(ft|tf|fn|fr|rt|tort|tor|ff)$/.test(words[words.length - 1]) || (words[words.length - 1].length <= 2 && !ABBR[words[words.length - 1]]))) words.pop();
+    while (words.length > 1 && (BRANDS.has(words[0]) || (words[0].length <= 2 && !ABBR[words[0]]))) words.shift();
     let food = 0;
     const fixed = words.map((w) => { const f = fixWord(w); if (f.food) food++; return f.word; });
     // drop 1–2 letter leftovers (brand codes, tax flags) at the ends
@@ -206,7 +212,7 @@
     const letters = name.replace(/[^A-Za-z]/g, '');
     if (letters.length < 3) return false;
     const vowels = (letters.match(/[aeiouy]/gi) || []).length;
-    return vowels / letters.length >= 0.2 && !/[bcdfghjklmnpqrstvwxz]{5,}/i.test(letters) && !/(.)\1\1/i.test(letters);
+    return vowels / letters.length >= 0.2 && !name.split(/\s+/).some((w) => /[bcdfghjklmnpqrstvwxz]{5,}/i.test(w)) && !/(.)\1\1/i.test(letters);
   }
 
   // ---------- 4. Lines → items ----------
@@ -218,56 +224,64 @@
   const WEIGHT = /(\d+(?:[.,]\d+)?)\s?(?:lb|lbs|kg)\s?@\s?[$£€]?\s?\d+[.,]\d{2}/i;
   const DETAIL_WORDS = /\b(lb|lbs|kg|oz|ea|each|net|wt|for|at|reg|regular|price|sale|with|card|save|saved|bogo|off|qty|buy|get|free|limit|mix|match|and|per)\b/gi;
   // "1 @ 2 for $5.00", "2 @ 3/$10.00", "1 @ 2/5.00"
-  const DEAL = /(?:^|\s)(\d{1,2})\s*@\s*(\d{1,2})\s*(?:for|\/)\s*[$£€]?\s*([0-9OoSsIl]{1,3}[.,][0-9OoSsIl]{2})/i;
+  const DEAL = /(?:^|\s)(\d{1,2})\s*[@©®68]\s*(\d{1,2})\s*(?:for|\/)\s*[$£€]?\s*([0-9OoSsIl]{1,3}[.,][0-9OoSsIl]{2})/i;
   const QTY = /^(\d{1,2})\s*(?:x|@|×)\s*(?:[$£€]?\d+[.,]\d{2}\s*(?:ea|each)?\s*)?/i;
 
+  // Store-brand and store-code prefixes that are not part of what the item is.
+  const BRANDS = new Set(['pub', 'pbx', 'phx', 'publix', 'gv', 'gw', 'ks', 'kirkland', 'kroger', 'krg', 'hef', 'heb', 'tj', 'tjs', 'mm', 'wf', 'wfm', '365', 'sig', 'ss', 'fl', 'grt', 'gvl']);
+  // Header and footer lines: address, phone, store info.
+  const HEADER = /\(\d{3}\)|\d{3}-\d{4}|\b[A-Z]{2},?\s+\d{5}\b|\b(shopping|center|plaza|blvd|street|avenue|highway|suite|store|manager|age verified|verified|welcome|open|hours|www|\.com)\b/i;
+  // A line that only describes the item above it: "1 @ 3 for $6.00", "$0.99 x 2", "$5.49/lb x 1.26 lb", "2.00".
+  const looksDetail = (t) => {
+    const letters = t.replace(DETAIL_WORDS, ' ').replace(/\b(x|lb|lbs|oz|kg|ea)\b/gi, ' ').replace(/[^A-Za-z]/g, '');
+    return letters.length < 3 && /\d/.test(t);
+  };
+  const toPrice = (a, b) => parseFloat(toNum(a) + '.' + toNum(b));
+
+  // Turn the reader's lines into items. Prices on receipts often sit in a separate column that the
+  // reader misses or misaligns, so an item is found from its NAME line; the price is a bonus.
   function parse(rows, place) {
     const items = [];
-    let pendingName = null; // a name line whose price is on the next line
+    let last = null, started = false;
     for (const row of rows) {
-      if (row.conf < 45) { pendingName = null; continue; }
-      let line = row.text.replace(/[|_~=*#]+/g, ' ').replace(/\s+/g, ' ').trim();
+      let line = row.text.replace(/[|_~=*#\[\]{}"“”'`!;]+/g, ' ').replace(/\s+/g, ' ').trim();
       if (!line) continue;
-      if (SKIP.test(line)) { pendingName = null; continue; }
+      if (/\b(sub ?-?total|total)\b/i.test(line) && started) break; // items end at the subtotal
+      if (row.conf < 45) { last = null; continue; }
+      if (SKIP.test(line) || HEADER.test(line)) { if (!/you saved/i.test(line)) last = null; continue; }
       const m = PRICE_END.exec(line);
-      if (!m) {
-        // no price: maybe the item name, with its price (or weight × price) on the next line
-        pendingName = /[A-Za-z]{3}/.test(line) && !/\d{5,}/.test(line) ? { text: line, conf: row.conf } : null;
+      const body = m ? line.slice(0, m.index).trim() : line;
+      if (looksDetail(body)) {
+        if (!last) continue;
+        const deal = DEAL.exec(line), w = /(\d+[.,]\d+)\s*(?:lb|1b|ib|lbs)\b/i.exec(line), x = /\bx\s*(\d{1,2})\b/i.exec(line);
+        if (deal) {
+          last.qty = parseInt(deal[1], 10) || 1;
+          const each = parseFloat(toNum(deal[3]).replace(',', '.')) / (parseInt(deal[2], 10) || 1);
+          if (each > 0) last.price = Math.round(each * last.qty * 100) / 100;
+        } else if (w && /\//.test(line)) {
+          last.unit = 'lb'; last.qty = Math.round(parseFloat(w[1].replace(',', '.')) * 100) / 100 || 1;
+        } else if (x) last.qty = parseInt(x[1], 10) || 1;
+        if (m && !deal) { const pr = toPrice(m[1], m[2]); if (pr > 0 && pr < 500) last.price = pr; }
         continue;
       }
-      let price = parseFloat(toNum(m[1]) + '.' + toNum(m[2]));
-      let namePart = line.slice(0, m.index).trim();
-      let qty = 1;
-      const w = WEIGHT.exec(namePart);
-      if (w) { namePart = namePart.replace(w[0], ' ').trim(); }
-      const q = QTY.exec(namePart);
-      if (q) { qty = parseInt(q[1], 10) || 1; namePart = namePart.slice(q[0].length).trim(); }
-      namePart = namePart.replace(/^\d{3,}\s*/, '').replace(/\s\d{5,}\b/g, ' ').trim();
-      // a detail line under its name: weight ("2.14 lb @ 0.59 /lb  1.26"), quantity ("2 @ 1.99"),
-      // or a deal ("1 @ 2 for $5.00", "3/$10.00"). It has no product words of its own.
-      const detail = !/[A-Za-z]{3}/.test(namePart.replace(DETAIL_WORDS, ' '));
-      if (detail) {
-        const deal = DEAL.exec(line);
-        if (deal) {
-          const each = parseFloat(toNum(deal[3]).replace(',', '.')) / (parseInt(deal[2], 10) || 1);
-          qty = parseInt(deal[1], 10) || 1;
-          if (each > 0) price = Math.round(each * qty * 100) / 100;
-        }
-        if (!pendingName) continue; // nothing to attach it to
-        namePart = pendingName.text;
-      }
-      pendingName = null;
-      if (!(price > 0) || price > 500 || !/[A-Za-z]{2}/.test(namePart)) continue;
-      const c = cleanName(namePart);
-      if (!c.name || c.name.replace(/[^A-Za-z]/g, '').length < 3) continue;
-      const household = HOUSEHOLD.test(c.name) || HOUSEHOLD.test(namePart);
-      if (!c.food && !household && (!wordy(c.name) || row.conf < 70)) continue;
+      const c = cleanName(body);
+      const letters = c.name.replace(/[^A-Za-z]/g, '');
+      if (letters.length < 3 || (!c.food && !wordy(c.name))) { last = null; continue; }
+      const household = HOUSEHOLD.test(c.name) || HOUSEHOLD.test(body);
+      // Before the first real item, only lines with a known food word count (skips the store's header).
+      if (!started && !c.food && !household) continue;
+      const strong = c.food > 0 || (row.conf >= 70 && started);
+      if (!strong && !household) { last = null; continue; }
+      started = true;
+      let price = null;
+      if (m) { const pr = toPrice(m[1], m[2]); if (pr > 0 && pr < 500) price = pr; }
+      const prev = items[items.length - 1];
+      if (prev && prev.name.toLowerCase() === c.name.toLowerCase()) { prev.qty += 1; last = prev; continue; }
       const [cat, loc, days] = place([c.name.toLowerCase()]);
-      items.push({ name: c.name, qty, unit: w ? 'lb' : 'item', cat, loc: household ? null : loc, exp: household ? null : days, price, skip: household, unsure: !household && !c.food, on: !household && c.food > 0 });
+      last = { name: c.name, qty: 1, unit: 'item', cat, loc: household ? null : loc, exp: household ? null : days, price, skip: household, unsure: !household && !c.food, on: !household };
+      items.push(last);
     }
-    // the same item read twice in one photo (e.g. a coupon line under it) → keep one
-    const seen = new Set();
-    return items.filter((l) => { const k = l.name.toLowerCase() + '|' + l.price; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 80);
+    return items.slice(0, 80);
   }
 
   // ---------- 5. Barcodes ----------
