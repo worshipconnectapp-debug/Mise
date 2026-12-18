@@ -165,6 +165,16 @@ a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-800)}
 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" style="color:var(--color-accent-2-800);flex:none"><path d="m9 18 6-6-6-6"></path></svg>
 </button>
 </sc-if>
+<sc-if value="{{ hasLow }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:4px">
+<div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 4px 4px"><span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--color-neutral-700)">{{ lowTitle }}</span><button onClick="{{ addAllLow }}" style="border:0;background:transparent;font:inherit;font-size:13px;font-weight:700;color:var(--color-accent-700);cursor:pointer;padding:4px">Add all</button></div>
+<div style="background:var(--color-surface);border-radius:28px;padding:6px">
+<sc-for list="{{ lowRows }}" as="r" hint-placeholder-count="2">
+<div style="display:flex;align-items:center;gap:12px;padding:8px 10px"><div style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="font-weight:600;font-size:15px">{{ r.name }}</span><span style="font-size:12px;color:var(--color-neutral-700)">Down to the last one</span></div><button class="btn btn-secondary" onClick="{{ r.add }}" style="min-height:36px;font-size:13px;padding:4px 14px">+ Add</button></div>
+</sc-for>
+</div>
+</div>
+</sc-if>
 <sc-for list="{{ aisles }}" as="a" hint-placeholder-count="2">
 <div style="display:flex;flex-direction:column;gap:4px">
 <div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--color-neutral-700);padding:0 4px 4px">{{ a.label }}</div>
@@ -183,7 +193,10 @@ a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-800)}
 <sc-if value="{{ hasDone }}" hint-placeholder-val="{{ false }}">
 <div style="display:flex;gap:8px"><button class="btn btn-primary" onClick="{{ stockDone }}" style="flex:1;min-height:44px">Put bought items away</button><button class="btn btn-secondary" onClick="{{ clearDone }}" style="min-height:44px">Clear</button></div>
 </sc-if>
-<button class="btn btn-ghost" onClick="{{ goReceipt }}" style="align-self:flex-start;font-size:14px;padding:8px 10px">Back from the shop? Scan the receipt</button>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<sc-if value="{{ canShare }}" hint-placeholder-val="{{ true }}"><button class="btn btn-secondary" onClick="{{ shareList }}" style="font-size:14px;padding:8px 14px">Send the list</button></sc-if>
+<button class="btn btn-ghost" onClick="{{ goReceipt }}" style="font-size:14px;padding:8px 10px">Back from the shop? Scan the receipt</button>
+</div>
 </div>
 </sc-if>
 
@@ -258,8 +271,8 @@ a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-800)}
 </div>
 
 <sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
-<div style="position:absolute;left:20px;right:20px;bottom:108px;z-index:8;background:var(--color-neutral-900);color:var(--color-neutral-100);border-radius:24px;padding:12px 18px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:10px;box-shadow:var(--shadow-lg)">
-<div style="width:22px;height:22px;flex:none;border-radius:50%;background:var(--color-accent-2-400);color:var(--color-accent-2-900);display:grid;place-items:center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></div><span style="flex:1;min-width:0">{{ toast }}</span><sc-if value="{{ hasUndo }}" hint-placeholder-val="{{ false }}"><button onClick="{{ undo }}" style="flex:none;border:0;background:transparent;color:var(--color-accent-300);font:inherit;font-weight:700;font-size:14px;cursor:pointer;padding:4px 6px">Undo</button></sc-if></div>
+<div style="position:absolute;left:20px;right:20px;bottom:108px;z-index:12;background:var(--color-neutral-900);color:var(--color-neutral-100);border-radius:24px;padding:12px 18px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:10px;box-shadow:var(--shadow-lg)">
+<div style="width:22px;height:22px;flex:none;border-radius:50%;background:var(--color-accent-2-400);color:var(--color-accent-2-900);display:grid;place-items:center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></div><span style="flex:1;min-width:0">{{ toast }}</span><sc-if value="{{ hasUndo }}" hint-placeholder-val="{{ false }}"><button onClick="{{ undo }}" style="flex:none;border:0;background:transparent;color:var(--color-accent-300);font:inherit;font-weight:700;font-size:14px;cursor:pointer;padding:4px 6px">{{ undoLabel }}</button></sc-if></div>
 </sc-if>
 
 <sc-if value="{{ draftOpen }}" hint-placeholder-val="{{ false }}">
@@ -791,7 +804,7 @@ class Component extends DCLogic {
     this.setState({ phase: 'idle' });
     this.toast('No barcode found in that photo. Try closer, or type the digits.');
   }
-  toast(msg, undo) { clearTimeout(this.t2); this.setState({ toast: msg, undo: undo || null }); this.t2 = setTimeout(() => this.setState({ toast: null, undo: null }), undo ? 5000 : Math.min(6000, 1800 + msg.length * 40)); }
+  toast(msg, undo, label) { clearTimeout(this.t2); this.setState({ toast: msg, undo: undo || null, undoLabel: label || 'Undo' }); this.t2 = setTimeout(() => this.setState({ toast: null, undo: null }), undo ? 5000 : Math.min(6000, 1800 + msg.length * 40)); }
   go(screen) { this.setState({ screen, phase: 'idle', manualOpen: false }); }
   soonDays() { return this.state.soonDays ?? this.props.soonDays ?? 3; }
   openNames(list) { return new Set((list || this.state.list).filter(l => !l.done).map(l => lc(l.name))); }
@@ -952,6 +965,15 @@ class Component extends DCLogic {
     const preset = EXP_OPTS.some(o => o[0] === exp);
     return { label: !preset && exp != null ? fmtDate(exp) : 'Pick a date', value: exp == null ? '' : dayKey(exp), change: (e) => { if (e.target.value) set(daysUntil(e.target.value)); }, ...pill(!preset && exp != null) };
   }
+  shareList() {
+    const open = this.state.list.filter(l => !l.done);
+    const text = 'Groceries\n' + AISLES.map(([k, label]) => {
+      const rows = open.filter(l => (l.aisle || 'other') === k);
+      return rows.length ? '\n' + label + '\n' + rows.map(l => '• ' + l.name).join('\n') : '';
+    }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (navigator.share) { navigator.share({ title: 'Groceries', text }).catch(() => {}); return; }
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => this.toast('List copied · paste it in a message or note'), () => this.toast('Couldn’t copy the list.'));
+  }
   onList(name) { return this.state.list.some(l => !l.done && ingMatches(name, l.name)); }
   addByHand() { this.setState({ draft: { code: null, known: false, name: '', brand: '', cat: 'dry', loc: 'fridge', unit: 'item', qty: 1, exp: 7 }, selId: null }); }
   exportData() {
@@ -1015,6 +1037,8 @@ class Component extends DCLogic {
       return { label: label + ' · ' + rows.filter(r => !r.done).length, rows };
     }).filter(a => a.rows.length);
 
+    const low = s.items.filter(i => i.qty <= 1 && (i.peak || 1) > 1 && !this.onList(i.name));
+    const addLow = (arr) => { this.addToList(arr.map(i => ({ name: i.name, note: 'Running low · 1 left', aisle: i.cat }))); this.toast(arr.length === 1 ? arr[0].name + ' added' : arr.length + ' added to your list'); };
     const cur = this.curate();
     const curSel = cur.filter(c => !s.curOff[lc(c.name)]);
     const curGroups = GROUPS.map(([k, title]) => {
@@ -1132,6 +1156,9 @@ class Component extends DCLogic {
       newItem: s.newItem, onNewItem: (e) => this.setState({ newItem: e.target.value }),
       addListItem: (e) => { e.preventDefault(); const n = s.newItem.trim(); if (!n) return; if (this.openNames().has(lc(n))) { this.toast(n + ' is already on your list'); return; } this.addToList([{ name: n, note: '' }]); this.setState({ newItem: '' }); },
       aisles, listEmpty: aisles.length === 0,
+      hasLow: low.length > 0, lowRows: low.map(i => ({ name: i.name, add: () => addLow([i]) })), addAllLow: () => addLow(low),
+      lowTitle: 'Running low · ' + low.length,
+      canShare: openList.length > 0, shareList: () => this.shareList(),
       hasDone: s.list.some(l => l.done),
       clearDone: () => this.setState({ list: s.list.filter(l => !l.done) }),
       stockDone: () => {
@@ -1214,11 +1241,15 @@ class Component extends DCLogic {
       showInstallTip: !isStandalone(),
       installTip: /iphone|ipad|ipod/i.test(navigator.userAgent) ? 'In Safari, tap the Share button, then “Add to Home Screen”. It opens like an app and keeps your kitchen safer.' : 'In Chrome, open the ⋮ menu and tap “Install app” or “Add to Home screen”. It opens like an app.',
       statsLine: s.items.length + ' item' + (s.items.length === 1 ? '' : 's') + ', ' + s.list.length + ' on the list and ' + Object.keys(DB).length + ' remembered barcode' + (Object.keys(DB).length === 1 ? '' : 's') + ' are saved on this phone.',
-      hasUndo: !!s.undo, undo: () => { const u = s.undo; clearTimeout(this.t2); this.setState({ toast: null, undo: null }); if (u) u(); },
+      undoLabel: s.undoLabel || 'Undo', hasUndo: !!s.undo, undo: () => { const u = s.undo; clearTimeout(this.t2); this.setState({ toast: null, undo: null }); if (u) u(); },
       selInc: () => this.updItem(s.selId, i => ({ ...i, qty: i.qty + 1, peak: Math.max(i.peak || 0, i.qty + 1) })),
       selDec: () => {
         if (selItem.qty <= 1) { this.finish(selItem); return; }
         this.updItem(s.selId, i => ({ ...i, qty: i.qty - 1 }));
+        if (selItem.qty - 1 === 1 && (selItem.peak || 1) > 1 && !this.onList(selItem.name)) {
+          const it = selItem;
+          this.toast('Down to your last ' + lc(it.name), () => { this.addToList([{ name: it.name, note: 'Running low', aisle: it.cat }]); this.toast(it.name + ' is on your grocery list'); }, 'Add to list');
+        }
       },
       selLocs: LOCS.map(([k, label]) => ({ label, ...pill(selItem && selItem.loc === k), pick: () => this.updItem(s.selId, i => ({ ...i, loc: k })) })),
       finishSel: () => this.finish(selItem),
