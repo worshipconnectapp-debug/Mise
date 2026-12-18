@@ -387,6 +387,7 @@ a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-800)}
 <button class="btn btn-secondary" onClick="{{ finishSel }}" style="flex:1;min-height:50px;font-size:15px">Finished · add to list</button>
 <button class="btn btn-primary" onClick="{{ closeItem }}" style="min-height:50px;font-size:15px;padding-inline:24px">Done</button>
 </div>
+<sc-if value="{{ selCanCal }}" hint-placeholder-val="{{ true }}"><button class="btn btn-ghost" onClick="{{ calendarSel }}" style="align-self:center;font-size:14px;padding:6px 10px">Remind me in my calendar</button></sc-if>
 <button class="btn btn-ghost" onClick="{{ removeSel }}" style="align-self:center;font-size:14px;padding:6px 10px;color:var(--color-accent-700)">Remove from kitchen</button>
 </div>
 </div>
@@ -440,6 +441,12 @@ a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-800)}
 <div class="field"><label>Show in “Use soon” when it goes off within</label>
 <div style="display:flex;gap:6px;flex-wrap:wrap">
 <sc-for list="{{ soonOpts }}" as="o" hint-placeholder-count="5"><button onClick="{{ o.pick }}" style="padding:8px 14px;border-radius:999px;cursor:pointer;font:inherit;font-size:13px;font-weight:600;border:1.5px solid {{ o.border }};background:{{ o.bg }};color:{{ o.fg }}">{{ o.label }}</button></sc-for>
+</div></div>
+<div class="field"><label>Use-by reminders</label>
+<div style="font-size:13px;color:var(--color-neutral-700);line-height:1.45;margin-bottom:8px">{{ remindHelp }}</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<button class="btn btn-primary" onClick="{{ calendarAll }}" style="flex:1;min-height:48px;font-size:15px">Add to calendar</button>
+<button class="btn btn-secondary" onClick="{{ toggleRemind }}" style="flex:1;min-height:48px;font-size:15px">{{ remindBtn }}</button>
 </div></div>
 <div class="field"><label>Backup</label>
 <div style="font-size:13px;color:var(--color-neutral-700);line-height:1.45;margin-bottom:8px">Your kitchen is saved only on this phone. Save a backup file now and then, so you can bring everything back on a new phone or after clearing your browser.</div>
@@ -690,7 +697,7 @@ if (SAVED.v !== 2) {
 if (SAVED.db && typeof SAVED.db === 'object') Object.assign(DB, SAVED.db);
 const LOADED_ITEMS = (SAVED.items || []).map(i => { const { expDay, ...rest } = i; return { ...rest, exp: expDay ? daysUntil(expDay) : null }; });
 [...(SAVED.items || []), ...(SAVED.list || [])].forEach(x => { if (typeof x.id === 'number' && x.id >= uid) uid = x.id + 1; });
-const kitchenData = (st) => ({ v: 2, items: st.items.map(i => ({ ...i, expDay: i.exp == null ? null : dayKey(i.exp) })), list: st.list, planned: st.planned, hist: st.hist, soonDays: st.soonDays, db: DB });
+const kitchenData = (st) => ({ v: 2, items: st.items.map(i => ({ ...i, expDay: i.exp == null ? null : dayKey(i.exp) })), list: st.list, planned: st.planned, hist: st.hist, soonDays: st.soonDays, remind: !!st.remind, db: DB });
 const saveKitchen = (st) => { try { localStorage.setItem(MISE_KEY, JSON.stringify(kitchenData(st))); } catch (e) {} };
 // Remember the days each thing was bought, so the Curator can learn buying habits.
 const addHist = (hist, names) => {
@@ -702,6 +709,46 @@ const addHist = (hist, names) => {
   });
   return out;
 };
+// ---- Use-by reminders ----
+// A free web app can't schedule its own alerts on an iPhone, so there are two kinds:
+// 1. Calendar reminders (every phone): a calendar file with an alert at 9 AM the day before.
+// 2. A daily heads-up from the app (Android, installed app): the background helper (sw.js)
+//    checks once or twice a day using the list saved below. Plus a count on the app icon.
+const IS_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const remindDue = (items, upTo) => items.filter(i => i.exp != null && i.exp <= upTo && i.exp >= -2).sort((a, b) => a.exp - b.exp);
+const writeReminderData = (st) => {
+  if (!('caches' in window)) return;
+  const items = st.items.filter(i => i.exp != null && i.exp <= 60 && i.exp >= -2).map(i => ({ name: i.name, day: dayKey(i.exp) }));
+  caches.open('mise-data').then(c => c.put('reminders.json', new Response(JSON.stringify({ on: !!st.remind, items }), { headers: { 'content-type': 'application/json' } }))).catch(() => {});
+};
+const setBadge = (n) => {
+  try { if (n > 0 && navigator.setAppBadge) navigator.setAppBadge(n).catch(() => {}); else if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {}); } catch (e) {}
+};
+const icsText = (t) => String(t).replace(/\\/g, '\\\\').replace(/[,;]/g, (m) => '\\' + m).replace(/\n/g, '\\n');
+const icsDay = (key) => key.replace(/-/g, '');
+// One calendar event per date, with an alert at 9 AM the day before.
+const makeIcs = (items) => {
+  const byDay = new Map();
+  items.forEach(i => { const k = dayKey(i.exp); byDay.set(k, [...(byDay.get(k) || []), i.name]); });
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mise//Use-by reminders//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  [...byDay.keys()].sort().forEach(k => {
+    const names = byDay.get(k), nx = dayKey(daysUntil(k) + 1);
+    const title = 'Use up ' + (names.length <= 3 ? names.join(', ') : names.slice(0, 3).join(', ') + ' + ' + (names.length - 3) + ' more');
+    out.push('BEGIN:VEVENT', 'UID:mise-' + icsDay(k) + '-' + lc(names.join('-')).replace(/[^a-z0-9-]/g, '').slice(0, 40) + '@mise.app', 'DTSTAMP:' + stamp,
+      'DTSTART;VALUE=DATE:' + icsDay(k), 'DTEND;VALUE=DATE:' + icsDay(nx), 'SUMMARY:' + icsText(title),
+      'DESCRIPTION:' + icsText('Best before ' + fmtDate(daysUntil(k)) + ': ' + names.join(', ') + '. From Mise.'),
+      'TRANSP:TRANSPARENT', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(title), 'TRIGGER:-PT15H', 'END:VALARM', 'END:VEVENT');
+  });
+  out.push('END:VCALENDAR');
+  return out.join('\r\n');
+};
+const saveIcs = (text, name) => {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
+
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 const isStandalone = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
 
@@ -716,14 +763,64 @@ class Component extends DCLogic {
     recipeFilter: 'all', recId: null, planned: Array.isArray(SAVED.planned) ? SAVED.planned.filter(id => RECIPES.some(r => r.id === id)) : [], horizon: 7, curOff: {},
     hist: SAVED.hist && typeof SAVED.hist === 'object' ? SAVED.hist : {}, soonDays: typeof SAVED.soonDays === 'number' ? SAVED.soonDays : null,
     settingsOpen: false, undo: null, torch: false, selName: null,
+    remind: !!SAVED.remind && typeof Notification !== 'undefined' && Notification.permission === 'granted',
   };
-  componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); this.stopCam(); }
-  componentDidMount() { this.syncCam(); }
+  componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); clearTimeout(this.tRem); this.stopCam(); document.removeEventListener('visibilitychange', this.onVis); }
+  componentDidMount() {
+    this.syncCam();
+    writeReminderData(this.state); this.updateBadge();
+    if (this.state.remind) this.registerBgCheck();
+    this.onVis = () => { if (document.visibilityState === 'hidden') { writeReminderData(this.state); this.updateBadge(); } };
+    document.addEventListener('visibilitychange', this.onVis);
+  }
+  updateBadge() { const s = this.state; setBadge(s.remind ? remindDue(s.items, this.soonDays()).length : 0); }
+  async registerBgCheck() {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      if (!reg.periodicSync) return false;
+      await reg.periodicSync.register('mise-useby', { minInterval: 12 * 60 * 60 * 1000 });
+      return true;
+    } catch (e) { return false; }
+  }
+  async enableReminders() {
+    if (typeof Notification === 'undefined' || !('serviceWorker' in navigator)) {
+      return this.toast(IS_IOS && !isStandalone() ? 'Add Mise to your Home Screen first (Share → Add to Home Screen), then turn this on there.' : 'This browser can’t show reminders. Use “Add to calendar” instead.');
+    }
+    let perm = Notification.permission;
+    if (perm !== 'granted') { try { perm = await Notification.requestPermission(); } catch (e) {} }
+    if (perm !== 'granted') return this.toast('Notifications are blocked for Mise. You can allow them in your phone’s settings.');
+    this.setState({ remind: true }, () => { writeReminderData(this.state); this.updateBadge(); });
+    const bg = await this.registerBgCheck();
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const due = remindDue(this.state.items, 1);
+      await reg.showNotification('Mise reminders are on', { body: due.length ? 'Use soon: ' + due.slice(0, 4).map(i => i.name).join(', ') : (bg ? 'You’ll get a heads-up when things are about to go off.' : 'The Mise icon will show how many things to use soon.'), tag: 'mise-useby', icon: 'icons/icon-192.png' });
+    } catch (e) {}
+    this.toast(bg ? 'Reminders on · a daily heads-up when things are about to go off' : 'Reminders on · the app icon shows how many things to use soon');
+  }
+  async disableReminders() {
+    this.setState({ remind: false }, () => { writeReminderData(this.state); setBadge(0); });
+    try { const reg = await navigator.serviceWorker.ready; if (reg.periodicSync) await reg.periodicSync.unregister('mise-useby'); } catch (e) {}
+    this.toast('Reminders off');
+  }
+  calendarAll() {
+    const items = this.state.items.filter(i => i.exp != null && i.exp >= 1 && i.exp <= 60);
+    if (!items.length) return this.toast('Nothing with a best-before date in the next two months.');
+    saveIcs(makeIcs(items), 'mise-use-by.ics');
+    this.toast(IS_IOS ? 'Open the file and tap “Add All” to put ' + items.length + ' reminder' + (items.length > 1 ? 's' : '') + ' in Calendar' : 'Open the downloaded file to add it to your calendar');
+  }
+  calendarOne(item) {
+    if (!item || item.exp == null) return this.toast('Set a best-before date first.');
+    if (item.exp < 1) return this.toast('That’s due today. Use it up!');
+    saveIcs(makeIcs([item]), 'mise-' + lc(item.name).replace(/[^a-z0-9]+/g, '-') + '.ics');
+    this.toast(IS_IOS ? 'Open the file and tap “Add” to put it in Calendar' : 'Open the downloaded file to add it to your calendar');
+  }
   componentDidUpdate() {
     const st = this.state, ps = this._last || {};
     if (ps.draft && !st.draft) this.coolUntil = Date.now() + 2000;
-    if (this._last && (ps.items !== st.items || ps.list !== st.list || ps.planned !== st.planned || ps.hist !== st.hist || ps.soonDays !== st.soonDays)) saveKitchen(st);
-    this._last = { draft: st.draft, items: st.items, list: st.list, planned: st.planned, hist: st.hist, soonDays: st.soonDays };
+    if (this._last && (ps.items !== st.items || ps.list !== st.list || ps.planned !== st.planned || ps.hist !== st.hist || ps.soonDays !== st.soonDays || ps.remind !== st.remind)) saveKitchen(st);
+    if (this._last && (ps.items !== st.items || ps.soonDays !== st.soonDays || ps.remind !== st.remind)) { clearTimeout(this.tRem); this.tRem = setTimeout(() => { writeReminderData(this.state); this.updateBadge(); }, 800); }
+    this._last = { draft: st.draft, items: st.items, list: st.list, planned: st.planned, hist: st.hist, soonDays: st.soonDays, remind: st.remind };
     this.syncCam();
   }
   camWanted() { const s = this.state; return s.screen === 'scan' && s.scanMode === 'item' && !s.receipt; }
@@ -967,10 +1064,10 @@ class Component extends DCLogic {
   }
   shareList() {
     const open = this.state.list.filter(l => !l.done);
-    const text = 'Groceries\n' + AISLES.map(([k, label]) => {
+    const text = 'Groceries\n\n' + AISLES.map(([k, label]) => {
       const rows = open.filter(l => (l.aisle || 'other') === k);
-      return rows.length ? '\n' + label + '\n' + rows.map(l => '• ' + l.name).join('\n') : '';
-    }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      return rows.length ? label + '\n' + rows.map(l => '• ' + l.name).join('\n') : '';
+    }).filter(Boolean).join('\n\n');
     if (navigator.share) { navigator.share({ title: 'Groceries', text }).catch(() => {}); return; }
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => this.toast('List copied · paste it in a message or note'), () => this.toast('Couldn’t copy the list.'));
   }
@@ -1237,6 +1334,13 @@ class Component extends DCLogic {
       addByHand: () => this.addByHand(),
       settingsOpen: s.settingsOpen, openSettings: () => this.setState({ settingsOpen: true }), closeSettings: () => this.setState({ settingsOpen: false }),
       soonOpts: [1, 2, 3, 5, 7].map(n => ({ label: n === 1 ? '1 day' : n + ' days', ...pill(this.soonDays() === n), pick: () => this.setState({ soonDays: n }) })),
+      remindHelp: IS_IOS
+        ? 'iPhone doesn’t let free web apps send alerts on their own, so the surest way is your Calendar: it reminds you at 9 AM the day before each best-before date. Tap again after a big shop. ' + (s.remind ? 'The Mise icon shows how many things to use soon.' : 'You can also show a count of things to use soon on the Mise icon.')
+        : 'Your Calendar can remind you at 9 AM the day before each best-before date. Tap again after a big shop. With the app installed, Mise can also send a daily heads-up when something is about to go off.',
+      remindBtn: s.remind ? 'Turn off ' + (IS_IOS ? 'icon count' : 'heads-up') : IS_IOS ? 'Count on app icon' : 'Daily heads-up',
+      toggleRemind: () => (s.remind ? this.disableReminders() : this.enableReminders()),
+      calendarAll: () => this.calendarAll(),
+      selCanCal: !!(selItem && selItem.exp != null && selItem.exp >= 1), calendarSel: () => this.calendarOne(selItem),
       exportData: () => this.exportData(), importData: (e) => this.importData(e), resetAll: () => this.resetAll(),
       showInstallTip: !isStandalone(),
       installTip: /iphone|ipad|ipod/i.test(navigator.userAgent) ? 'In Safari, tap the Share button, then “Add to Home Screen”. It opens like an app and keeps your kitchen safer.' : 'In Chrome, open the ⋮ menu and tap “Install app” or “Add to Home screen”. It opens like an app.',
