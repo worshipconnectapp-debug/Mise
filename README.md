@@ -2,10 +2,12 @@
 
 Your kitchen, in order. Mise is a phone web app you install from the browser:
 
-- Scan groceries in with your phone's camera. The barcode is read on the phone, and the product is looked up in [Open Food Facts](https://world.openfoodfacts.org).
+- Scan groceries in with your phone's camera. The barcode is read on the phone, and the product is looked up for free in [Open Food Facts](https://world.openfoodfacts.org) and its sister lists for household, beauty and pet products. Anything not listed is named once and remembered.
 - See what to use soon, by fridge, freezer and pantry.
 - Snap a receipt to put a whole shop away at once. It's read on the phone.
 - Add things with no barcode by hand, and set exact best-before dates.
+- Use-by reminders: add best-before dates to your phone's calendar (works on every phone), and on Android a daily heads-up from the installed app. iPhone doesn't let free web apps send alerts in the background, so there the calendar does the reminding.
+- Send your grocery list to Messages or Notes, and get asked to add things when you're down to the last one.
 - Get recipe ideas from what you have, and a grocery list for what's missing. The Curator learns what you buy regularly.
 
 Your kitchen is saved on your own phone. Nothing is sent anywhere except barcode lookups. Use **Settings → Save a backup** now and then to keep a copy, and **Restore** to bring it back on another phone.
