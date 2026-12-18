@@ -274,7 +274,7 @@ a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-800)}
 <button onClick="{{ closeDraft }}" class="btn btn-secondary btn-icon" aria-label="Cancel" style="width:40px;height:40px;flex:none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
 </div>
 <sc-if value="{{ draftUnknown }}" hint-placeholder-val="{{ false }}">
-<div style="background:var(--color-accent-100);color:var(--color-accent-800);border-radius:20px;padding:10px 14px;font-size:13px">New barcode. Name it once — next time it fills in by itself.</div>
+<div style="background:var(--color-accent-100);color:var(--color-accent-800);border-radius:20px;padding:10px 14px;font-size:13px;display:flex;flex-direction:column;gap:8px"><span>{{ draftUnknownMsg }}</span><sc-if value="{{ draftOffline }}" hint-placeholder-val="{{ false }}"><button class="btn btn-secondary" onClick="{{ retryLookup }}" disabled="{{ draftRetrying }}" style="align-self:flex-start;min-height:40px;font-size:14px;padding:6px 14px">{{ retryLabel }}</button></sc-if></div>
 </sc-if>
 <div style="display:grid;grid-template-columns:3fr 2fr;gap:10px">
 <div class="field"><label>Product</label><input class="input" value="{{ draftName }}" onChange="{{ onDraftName }}" placeholder="e.g. Almond butter" style="min-height:44px;font-size:16px"></div>
@@ -618,21 +618,50 @@ const offPlace = (tags) => {
   if (/beverage|drink|water|juice|soda|coffee|tea|beer|wine/.test(t)) return ['drinks', 'pantry', 365];
   return ['dry', 'pantry', 180];
 };
-const fetchProduct = async (code) => {
+// Product lookups: Open Food Facts first, then its sister databases for household,
+// beauty and pet products. All are free and need no account.
+const PRODUCT_DBS = ['world.openfoodfacts.org', 'world.openproductsfacts.org', 'world.openbeautyfacts.org', 'world.openpetfoodfacts.org'];
+// A short 8-digit US code (UPC-E) written out in full (UPC-A), which is how most databases store it.
+const upcEtoA = (c) => {
+  if (!/^[01]\d{7}$/.test(c)) return null;
+  const n = c.slice(1, 7), x = n[5];
+  let m;
+  if ('012'.includes(x)) m = n.slice(0, 2) + x + '0000' + n.slice(2, 5);
+  else if (x === '3') m = n.slice(0, 3) + '00000' + n.slice(3, 5);
+  else if (x === '4') m = n.slice(0, 4) + '00000' + n[4];
+  else m = n.slice(0, 5) + '0000' + x;
+  return c[0] + m + c[7];
+};
+const askDb = async (host, code) => {
   const ctl = new AbortController();
   const tm = setTimeout(() => ctl.abort(), 8000);
   try {
-    const r = await fetch('https://world.openfoodfacts.org/api/v2/product/' + encodeURIComponent(code) + '.json?fields=product_name,product_name_en,generic_name,brands,categories_tags', { signal: ctl.signal });
+    const r = await fetch('https://' + host + '/api/v2/product/' + encodeURIComponent(code) + '.json?fields=product_name,product_name_en,generic_name,brands,categories_tags', { signal: ctl.signal });
     if (r.status === 404) return { ok: true, p: null };
     if (!r.ok) return { ok: false };
     const j = await r.json();
     const pr = j && j.status === 1 ? j.product : null;
     const name = pr && (pr.product_name_en || pr.product_name || pr.generic_name || '').trim();
     if (!name) return { ok: true, p: null };
-    const [cat, loc, days] = offPlace(pr.categories_tags);
+    const food = host.includes('openfoodfacts');
+    const [cat, loc, days] = food ? offPlace(pr.categories_tags) : ['dry', 'pantry', 365];
     return { ok: true, p: { name, brand: (pr.brands || '').split(',')[0].trim(), cat, loc, days, unit: 'item' } };
   } catch (e) { return { ok: false }; }
   finally { clearTimeout(tm); }
+};
+const fetchProduct = async (code) => {
+  const codes = [code, upcEtoA(code)].filter(Boolean);
+  let anyOk = false;
+  // Food first, since that's most of what gets scanned.
+  for (const c of codes) {
+    const r = await askDb(PRODUCT_DBS[0], c);
+    if (r.p) return r;
+    anyOk = anyOk || r.ok;
+  }
+  if (!anyOk) return { ok: false };
+  const rest = await Promise.all(PRODUCT_DBS.slice(1).flatMap((h) => codes.map((c) => askDb(h, c))));
+  const hit = rest.find((r) => r.p);
+  return hit || { ok: true, p: null };
 };
 
 let SAVED = {};
@@ -772,15 +801,25 @@ class Component extends DCLogic {
     this.setState({ phase: 'found', looking: true, lastCode: code, manualOpen: false });
     fetchProduct(code).then((r) => {
       if (r.ok && r.p) DB[code] = r.p;
-      if (!r.ok) this.toast('Offline? Name it yourself this time.');
-      if (this.state.lastCode === code && this.state.looking) this.makeDraft(code, r.p || null);
+      if (this.state.lastCode === code && this.state.looking) this.makeDraft(code, r.p || null, !r.ok);
     });
   }
-  makeDraft(code, p) {
+  retryLookup() {
+    const d = this.state.draft; if (!d || !d.code) return;
+    this.setState({ draft: { ...d, retrying: true } });
+    fetchProduct(d.code).then((r) => {
+      const cur = this.state.draft;
+      if (!cur || cur.code !== d.code) return;
+      if (r.ok && r.p) { DB[d.code] = r.p; return this.makeDraft(d.code, r.p); }
+      this.setState({ draft: { ...cur, retrying: false, offline: !r.ok } });
+      this.toast(r.ok ? 'Not in the online lists. Name it once and Mise will remember it.' : 'Still can’t reach the product lists. Name it yourself this time.');
+    });
+  }
+  makeDraft(code, p, offline) {
     const existing = p && this.state.items.find(i => i.name === p.name);
     const days = p ? p.days : null;
     const best = days == null ? 7 : EXP_OPTS.filter(o => o[0] != null).reduce((a, o) => Math.abs(o[0] - days) < Math.abs(a[0] - days) ? o : a)[0];
-    this.setState({ draft: { code, known: !!p, name: p ? p.name : '', brand: p ? p.brand : '', cat: p ? p.cat : 'dry', loc: existing ? existing.loc : (p ? p.loc : 'pantry'), unit: p ? p.unit : 'item', qty: 1, exp: best }, phase: 'idle', looking: false, lastCode: code, manualOpen: false, manualCode: '' });
+    this.setState({ draft: { code, known: !!p, name: p ? p.name : '', brand: p ? p.brand : '', cat: p ? p.cat : 'dry', loc: existing ? existing.loc : (p ? p.loc : 'pantry'), unit: p ? p.unit : 'item', qty: 1, exp: best, offline: !!offline }, phase: 'idle', looking: false, lastCode: code, manualOpen: false, manualCode: '' });
   }
   async readReceiptFrom(src, crop) {
     if (this.state.phase !== 'idle') return;
@@ -1141,6 +1180,9 @@ class Component extends DCLogic {
       draftKicker: d ? (!d.code ? 'Add by hand' : d.known ? 'Found · ' + d.code : 'Barcode ' + d.code) : '',
       draftTitle: d ? (d.known ? d.name : d.code ? 'New product' : 'What is it?') : '',
       draftUnknown: !!(d && d.code && !d.known),
+      draftOffline: !!(d && d.offline), draftRetrying: !!(d && d.retrying), retryLabel: d && d.retrying ? 'Looking…' : 'Look it up again',
+      retryLookup: () => this.retryLookup(),
+      draftUnknownMsg: d && d.offline ? 'Couldn’t reach the online product lists (no signal?). Try again, or name it once and Mise will remember it.' : 'Not in the free online product lists yet. Name it once and next time it fills in by itself.',
       draftName: d ? d.name : '', onDraftName: (e) => setD({ name: e.target.value }),
       draftBrand: d ? d.brand : '', onDraftBrand: (e) => setD({ brand: e.target.value }),
       draftLocs: LOCS.map(([k, label]) => ({ label, ...pill(d && d.loc === k), pick: () => setD({ loc: k }) })),
