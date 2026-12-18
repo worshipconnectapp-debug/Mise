@@ -1,5 +1,5 @@
 // Mise offline support: keep the app's own files so it opens without a connection.
-const CACHE = 'mise-v16';
+const CACHE = 'mise-v17';
 const DATA = 'mise-data'; // the use-by list the app leaves for daily reminders; kept across updates
 const SHELL = ['./', 'index.html', 'support.js', 'receipt.js', 'react.production.min.js', 'react-dom.production.min.js',
   'ds/organic/styles.css', 'ds/organic/_ds_bundle.js', 'vendor/zxing-0.21.3.min.js', 'manifest.webmanifest',
