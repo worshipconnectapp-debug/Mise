@@ -10,7 +10,7 @@ Your kitchen, in order. Mise is a phone web app you install from the browser:
 - Send your grocery list to Messages or Notes, and get asked to add things when you're down to the last one.
 - Get recipe ideas from what you have, and a grocery list for what's missing. The Curator learns what you buy regularly.
 
-Your kitchen is saved on your own phone. Nothing is sent anywhere except barcode lookups. Use **Settings → Save a backup** now and then to keep a copy, and **Restore** to bring it back on another phone.
+Your kitchen is saved on your own phone. Nothing is sent anywhere except barcode lookups, unless you turn on **Settings → Sync between phones**: then the kitchen is also kept online, locked by a private code that you share with the phones you want. No account or email needed, and it's free. Use **Settings → Save a backup** now and then to keep a copy, and **Restore** to bring it back on another phone.
 
 ## Install it
 

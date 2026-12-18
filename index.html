@@ -448,13 +448,43 @@ a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-800)}
 <button class="btn btn-primary" onClick="{{ calendarAll }}" style="flex:1;min-height:48px;font-size:15px">Add to calendar</button>
 <button class="btn btn-secondary" onClick="{{ toggleRemind }}" style="flex:1;min-height:48px;font-size:15px">{{ remindBtn }}</button>
 </div></div>
+<div class="field"><label>Sync between phones</label>
+<sc-if value="{{ syncOff }}" hint-placeholder-val="{{ true }}">
+<div style="font-size:13px;color:var(--color-neutral-700);line-height:1.45;margin-bottom:8px">Use the same kitchen on another phone, or share it with your household. No account or email: phones are linked with a private code. Free.</div>
+<div style="display:flex;gap:8px">
+<button class="btn btn-primary" onClick="{{ startSync }}" disabled="{{ syncBusy }}" style="flex:1;min-height:48px;font-size:15px">Start syncing</button>
+<button class="btn btn-secondary" onClick="{{ openJoin }}" style="flex:1;min-height:48px;font-size:15px">I have a code</button>
+</div>
+<sc-if value="{{ joinOpen }}" hint-placeholder-val="{{ false }}">
+<form onSubmit="{{ joinSync }}" style="display:flex;gap:8px;margin-top:8px">
+<input class="input" placeholder="XXXX-XXXX-XXXX-XXXX" value="{{ joinCode }}" onChange="{{ onJoinCode }}" autocapitalize="characters" autocomplete="off" spellcheck="false" style="min-height:48px;font-size:16px;letter-spacing:.06em">
+<button class="btn btn-primary" type="submit" disabled="{{ syncBusy }}" style="min-height:48px;padding-inline:18px">Join</button>
+</form>
+</sc-if>
+</sc-if>
+<sc-if value="{{ syncOn }}" hint-placeholder-val="{{ false }}">
+<div style="background:var(--color-surface);border-radius:24px;padding:14px 16px;display:flex;flex-direction:column;gap:6px">
+<span style="font-size:12px;color:var(--color-neutral-700)">{{ syncStatus }}</span>
+<span style="font-family:ui-monospace,Menlo,monospace;font-size:20px;font-weight:700;letter-spacing:.06em">{{ syncCode }}</span>
+<span style="font-size:12px;color:var(--color-neutral-700);line-height:1.4">Anyone with this code can see and change this kitchen. Share it only with people you shop with.</span>
+</div>
+<div style="display:flex;gap:8px;margin-top:8px">
+<button class="btn btn-primary" onClick="{{ shareCode }}" style="flex:1;min-height:48px;font-size:15px">Share code</button>
+<button class="btn btn-secondary" onClick="{{ stopSync }}" style="flex:1;min-height:48px;font-size:15px">Stop syncing</button>
+</div>
+<button class="btn btn-ghost" onClick="{{ deleteOnline }}" style="align-self:flex-start;font-size:13px;padding:6px 4px;color:var(--color-accent-700)">Delete the online copy</button>
+</sc-if>
+</div>
 <div class="field"><label>Backup</label>
 <div style="font-size:13px;color:var(--color-neutral-700);line-height:1.45;margin-bottom:8px">Your kitchen is saved only on this phone. Save a backup file now and then, so you can bring everything back on a new phone or after clearing your browser.</div>
 <div style="display:flex;gap:8px">
 <button class="btn btn-primary" onClick="{{ exportData }}" style="flex:1;min-height:48px;font-size:15px">Save a backup</button>
 <label class="btn btn-secondary" style="flex:1;min-height:48px;font-size:15px;position:relative;overflow:hidden;cursor:pointer">Restore<input type="file" accept=".json,application/json" onChange="{{ importData }}" aria-label="Restore from a backup file" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer"></label>
 </div></div>
-<div style="font-size:13px;color:var(--color-neutral-700);line-height:1.45">{{ statsLine }} Product names come from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>. Receipts are read on your phone. Nothing else leaves it.</div>
+<sc-if value="{{ hasTip }}" hint-placeholder-val="{{ false }}">
+<div style="background:var(--color-accent-2-200);color:var(--color-accent-2-900);border-radius:20px;padding:12px 14px;font-size:13px;line-height:1.45;display:flex;flex-direction:column;gap:8px"><span><strong>Enjoying Mise?</strong> It’s free and always will be. If you’d like to help keep it running, you can leave a tip.</span><a class="btn btn-secondary" href="{{ tipUrl }}" target="_blank" rel="noopener" style="align-self:flex-start;min-height:40px;font-size:14px;padding:6px 16px;text-decoration:none">Support Mise</a></div>
+</sc-if>
+<div style="font-size:13px;color:var(--color-neutral-700);line-height:1.45">{{ statsLine }} Product names come from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>. Receipts are read on your phone. {{ privacyLine }}</div>
 <button class="btn btn-ghost" onClick="{{ resetAll }}" style="align-self:center;font-size:14px;padding:6px 10px;color:var(--color-accent-700)">Start over and empty the kitchen</button>
 </div>
 </div>
@@ -478,8 +508,10 @@ const SAMPLE_CODES = ['0070470003023', '0012000161155', '4006381333931', '007341
 const DB = {};
 const money = (n) => '$' + (n || 0).toFixed(2);
 let uid = 100;
+// New ids are based on the time plus a little randomness, so two phones sharing a kitchen never pick the same one.
+const newId = () => (uid = Math.max(uid + 1, Date.now() * 1000 + Math.floor(Math.random() * 1000)));
 const MISE_KEY = 'mise.kitchen.v1';
-const mk = (name, brand, qty, unit, loc, exp, cat) => ({ id: ++uid, name, brand, qty, unit, loc, exp, cat });
+const mk = (name, brand, qty, unit, loc, exp, cat) => ({ id: newId(), name, brand, qty, unit, loc, exp, cat });
 const ITEMS = [ // the first demo version's sample kitchen
   mk('Whole Milk', 'Alpine Farms', 1, 'carton', 'fridge', 2, 'dairy'),
   mk('Greek Yogurt', 'Kalos', 2, 'tubs', 'fridge', 1, 'dairy'),
@@ -698,6 +730,60 @@ if (SAVED.db && typeof SAVED.db === 'object') Object.assign(DB, SAVED.db);
 const LOADED_ITEMS = (SAVED.items || []).map(i => { const { expDay, ...rest } = i; return { ...rest, exp: expDay ? daysUntil(expDay) : null }; });
 [...(SAVED.items || []), ...(SAVED.list || [])].forEach(x => { if (typeof x.id === 'number' && x.id >= uid) uid = x.id + 1; });
 const kitchenData = (st) => ({ v: 2, items: st.items.map(i => ({ ...i, expDay: i.exp == null ? null : dayKey(i.exp) })), list: st.list, planned: st.planned, hist: st.hist, soonDays: st.soonDays, remind: !!st.remind, db: DB });
+// ---- Sync between phones (free, no account): phones that share a private code share a kitchen. ----
+const SYNC_URL = 'https://kjynsocpamzcrrrnihfu.supabase.co/rest/v1/rpc/';
+const SYNC_KEY = 'sb_publishable_zn1phM2F0S9Q7tO8264bZw_1ZeIRtSK';
+const SYNC_LS = 'mise.sync.v1';
+const TIP_URL = ''; // A Ko-fi or Buy Me a Coffee link turns on "Support Mise" in Settings.
+const APP_URL = 'https://worshipconnectapp-debug.github.io/Mise/';
+const rpc = async (fn, body) => {
+  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 12000);
+  try {
+    const r = await fetch(SYNC_URL + fn, { method: 'POST', headers: { apikey: SYNC_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
+    if (!r.ok) throw new Error('sync ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(tm); }
+};
+const CODE_ABC = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const newSyncCode = () => {
+  const out = []; const buf = new Uint8Array(1);
+  while (out.length < 16) { crypto.getRandomValues(buf); if (buf[0] < 248) out.push(CODE_ABC[buf[0] % 31]); }
+  return out.join('').replace(/(.{4})(?!$)/g, '$1-');
+};
+const cleanCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const fmtCode = (c) => cleanCode(c).replace(/(.{4})(?!$)/g, '$1-');
+// What phones share: everything except this phone's own settings (reminders).
+const syncData = (st) => ({ v: 2, items: st.items.map(({ exp, ...i }) => ({ ...i, expDay: exp == null ? null : dayKey(exp) })), list: st.list, planned: st.planned, hist: st.hist, soonDays: st.soonDays, db: { ...DB } });
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Combine two phones' changes: start from the online copy, then replay what this phone changed since it last synced.
+const mergeArr = (base, local, remote) => {
+  const b = new Map((base || []).map(x => [x.id, x])), l = new Map((local || []).map(x => [x.id, x]));
+  const out = new Map((remote || []).map(x => [x.id, x])), fresh = [];
+  l.forEach((x, id) => { const bx = b.get(id); if (!bx) { if (!out.has(id)) fresh.push(x); else out.set(id, x); } else if (!same(bx, x)) out.set(id, x); });
+  b.forEach((x, id) => { if (!l.has(id)) out.delete(id); });
+  return [...fresh, ...out.values()];
+};
+const mergeObj = (base, local, remote) => {
+  const out = { ...(remote || {}) };
+  Object.entries(local || {}).forEach(([k, v]) => { if (!base || !same(base[k], v)) out[k] = v; });
+  Object.keys(base || {}).forEach(k => { if (!(k in (local || {}))) delete out[k]; });
+  return out;
+};
+const mergeKitchen = (base, local, remote) => {
+  base = base || {};
+  return {
+    v: 2,
+    items: mergeArr(base.items, local.items, remote.items),
+    list: mergeArr(base.list, local.list, remote.list),
+    planned: same(base.planned, local.planned) ? (remote.planned || []) : local.planned,
+    soonDays: same(base.soonDays, local.soonDays) ? remote.soonDays : local.soonDays,
+    hist: mergeObj(base.hist, local.hist, remote.hist),
+    db: { ...(remote.db || {}), ...(local.db || {}) },
+  };
+};
+const loadSync = () => { try { const v = JSON.parse(localStorage.getItem(SYNC_LS) || 'null'); return v && v.code ? v : null; } catch (e) { return null; } };
+const storeSync = (v) => { try { if (v) localStorage.setItem(SYNC_LS, JSON.stringify(v)); else localStorage.removeItem(SYNC_LS); } catch (e) {} };
+
 const saveKitchen = (st) => { try { localStorage.setItem(MISE_KEY, JSON.stringify(kitchenData(st))); } catch (e) {} };
 // Remember the days each thing was bought, so the Curator can learn buying habits.
 const addHist = (hist, names) => {
@@ -764,14 +850,115 @@ class Component extends DCLogic {
     hist: SAVED.hist && typeof SAVED.hist === 'object' ? SAVED.hist : {}, soonDays: typeof SAVED.soonDays === 'number' ? SAVED.soonDays : null,
     settingsOpen: false, undo: null, torch: false, selName: null,
     remind: !!SAVED.remind && typeof Notification !== 'undefined' && Notification.permission === 'granted',
+    syncCode: (loadSync() || {}).code || null, syncState: 'idle', syncAt: null, joinOpen: false, joinCode: '',
   };
-  componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); clearTimeout(this.tRem); this.stopCam(); document.removeEventListener('visibilitychange', this.onVis); }
+  componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); clearTimeout(this.tRem); clearTimeout(this.tSync); clearInterval(this.syncTimer); this.stopCam(); document.removeEventListener('visibilitychange', this.onVis); window.removeEventListener('online', this.onOnline); }
   componentDidMount() {
     this.syncCam();
     writeReminderData(this.state); this.updateBadge();
     if (this.state.remind) this.registerBgCheck();
-    this.onVis = () => { if (document.visibilityState === 'hidden') { writeReminderData(this.state); this.updateBadge(); } };
+    this.onVis = () => {
+      if (document.visibilityState === 'hidden') { writeReminderData(this.state); this.updateBadge(); }
+      else this.syncNow();
+    };
     document.addEventListener('visibilitychange', this.onVis);
+    this.onOnline = () => this.syncNow();
+    window.addEventListener('online', this.onOnline);
+    this.syncTimer = setInterval(() => { if (document.visibilityState === 'visible') this.syncNow(); }, 30000);
+    this.syncNow();
+  }
+  // Put kitchen data (from a backup or another phone) into the app.
+  applyKitchen(d) {
+    const items = (d.items || []).map(i => { const { expDay, ...rest } = i; return { ...rest, exp: expDay ? daysUntil(expDay) : null }; });
+    Object.keys(DB).forEach(k => delete DB[k]);
+    if (d.db && typeof d.db === 'object') Object.assign(DB, d.db);
+    [...items, ...(d.list || [])].forEach(x => { if (typeof x.id === 'number' && x.id >= uid) uid = x.id + 1; });
+    const patch = { items, list: Array.isArray(d.list) ? d.list : [], planned: Array.isArray(d.planned) ? d.planned.filter(id => RECIPES.some(r => r.id === id)) : [], hist: d.hist && typeof d.hist === 'object' ? d.hist : {} };
+    if (typeof d.soonDays === 'number' || d.soonDays === null) patch.soonDays = d.soonDays;
+    return new Promise(res => this.setState(patch, res));
+  }
+  async syncNow() {
+    const sy = loadSync();
+    if (!sy) return;
+    if (this.syncBusy) { this.syncAgain = true; return; }
+    this.syncBusy = true;
+    try {
+      const local = syncData(this.state);
+      if (sy.base && same(local, sy.base)) {
+        // Nothing changed here: fetch what other phones did.
+        const r = await rpc('kitchen_get', { code: sy.code });
+        if (!r) { storeSync(null); this.setState({ syncCode: null, syncState: 'idle' }); this.toast('This kitchen was deleted online. Sync is off on this phone; your kitchen is still here.'); return; }
+        if (r.version !== sy.version) { await this.applyKitchen(r.data); sy.version = r.version; sy.base = syncData(this.state); }
+      } else {
+        let r = await rpc('kitchen_put', { code: sy.code, payload: local, base_version: sy.version });
+        if (!r.ok) {
+          // Another phone changed it first: combine both.
+          const merged = mergeKitchen(sy.base, local, r.data || {});
+          await this.applyKitchen(merged);
+          const mine = syncData(this.state);
+          const r2 = await rpc('kitchen_put', { code: sy.code, payload: mine, base_version: r.version });
+          if (!r2.ok) { this.syncAgain = true; sy.version = r.version; sy.base = r.data; storeSync(sy); return; }
+          sy.version = r2.version; sy.base = mine;
+        } else { sy.version = r.version; sy.base = local; }
+      }
+      storeSync(sy);
+      this.setState({ syncState: 'ok', syncAt: Date.now() });
+    } catch (e) {
+      this.setState({ syncState: 'offline' });
+    } finally {
+      this.syncBusy = false;
+      if (this.syncAgain) { this.syncAgain = false; setTimeout(() => this.syncNow(), 400); }
+    }
+  }
+  async startSync() {
+    const code = newSyncCode();
+    this.setState({ syncState: 'busy' });
+    try {
+      const local = syncData(this.state);
+      const r = await rpc('kitchen_put', { code, payload: local, base_version: null });
+      if (!r.ok) throw new Error('taken');
+      storeSync({ code, version: r.version, base: local });
+      this.setState({ syncCode: code, syncState: 'ok', syncAt: Date.now() });
+      this.toast('Sync is on. Enter the code on another phone to share this kitchen.');
+    } catch (e) { this.setState({ syncState: 'idle' }); this.toast('Couldn’t reach the sync service. Check your connection and try again.'); }
+  }
+  async joinSync() {
+    const code = fmtCode(this.state.joinCode);
+    if (cleanCode(code).length !== 16) return this.toast('A sync code has 16 letters and numbers.');
+    this.setState({ syncState: 'busy' });
+    try {
+      const r = await rpc('kitchen_get', { code });
+      if (!r) { this.setState({ syncState: 'idle' }); return this.toast('No kitchen found for that code. Check it and try again.'); }
+      const local = syncData(this.state);
+      const hasLocal = local.items.length + local.list.length > 0;
+      if (hasLocal && window.confirm('Add this phone’s ' + local.items.length + ' item' + (local.items.length === 1 ? '' : 's') + ' and grocery list to the shared kitchen?\n\nTap Cancel to use only the shared kitchen.')) {
+        const merged = mergeKitchen({ items: [], list: [], hist: {}, planned: [] }, local, r.data);
+        await this.applyKitchen(merged);
+        storeSync({ code, version: r.version, base: r.data });
+      } else {
+        await this.applyKitchen(r.data);
+        storeSync({ code, version: r.version, base: syncData(this.state) });
+      }
+      this.setState({ syncCode: code, joinOpen: false, joinCode: '', syncState: 'ok', syncAt: Date.now() });
+      this.toast('Joined · this phone now shares the kitchen');
+      this.syncNow();
+    } catch (e) { this.setState({ syncState: 'idle' }); this.toast('Couldn’t reach the sync service. Check your connection and try again.'); }
+  }
+  stopSync() {
+    if (!window.confirm('Stop syncing on this phone? Your kitchen stays on this phone, and other phones keep the shared copy.')) return;
+    storeSync(null); this.setState({ syncCode: null, syncState: 'idle' });
+    this.toast('Sync is off on this phone');
+  }
+  async deleteOnline() {
+    const sy = loadSync(); if (!sy) return;
+    if (!window.confirm('Delete the online copy of this kitchen? Every phone using this code stops syncing. Each phone keeps what it has.')) return;
+    try { await rpc('kitchen_delete', { code: sy.code }); storeSync(null); this.setState({ syncCode: null, syncState: 'idle' }); this.toast('Online copy deleted'); }
+    catch (e) { this.toast('Couldn’t reach the sync service. Try again when you have a connection.'); }
+  }
+  shareCode() {
+    const text = 'Join my Mise kitchen: open ' + APP_URL + ' then Settings → Sync → I have a code, and enter ' + this.state.syncCode;
+    if (navigator.share) { navigator.share({ title: 'Mise kitchen code', text }).catch(() => {}); return; }
+    if (navigator.clipboard) navigator.clipboard.writeText(this.state.syncCode).then(() => this.toast('Code copied'), () => {});
   }
   updateBadge() { const s = this.state; setBadge(s.remind ? remindDue(s.items, this.soonDays()).length : 0); }
   async registerBgCheck() {
@@ -819,6 +1006,7 @@ class Component extends DCLogic {
     const st = this.state, ps = this._last || {};
     if (ps.draft && !st.draft) this.coolUntil = Date.now() + 2000;
     if (this._last && (ps.items !== st.items || ps.list !== st.list || ps.planned !== st.planned || ps.hist !== st.hist || ps.soonDays !== st.soonDays || ps.remind !== st.remind)) saveKitchen(st);
+    if (this._last && st.syncCode && (ps.items !== st.items || ps.list !== st.list || ps.planned !== st.planned || ps.hist !== st.hist || ps.soonDays !== st.soonDays)) { clearTimeout(this.tSync); this.tSync = setTimeout(() => this.syncNow(), 1500); }
     if (this._last && (ps.items !== st.items || ps.soonDays !== st.soonDays || ps.remind !== st.remind)) { clearTimeout(this.tRem); this.tRem = setTimeout(() => { writeReminderData(this.state); this.updateBadge(); }, 800); }
     this._last = { draft: st.draft, items: st.items, list: st.list, planned: st.planned, hist: st.hist, soonDays: st.soonDays, remind: st.remind };
     this.syncCam();
@@ -957,7 +1145,7 @@ class Component extends DCLogic {
       const loc = l.loc || 'pantry';
       const ix = items.findIndex(i => lc(i.name) === lc(l.name));
       if (ix >= 0) { const e = Math.min(items[ix].exp ?? 9999, l.exp ?? 9999), q = items[ix].qty + l.qty; items[ix] = { ...items[ix], qty: q, peak: Math.max(items[ix].peak || 0, q), loc, exp: e === 9999 ? null : e }; }
-      else items.unshift({ id: ++uid, name: l.name, brand: '', qty: l.qty, peak: l.qty, unit: l.unit, loc, exp: l.exp, cat: l.cat === 'other' ? 'dry' : l.cat });
+      else items.unshift({ id: newId(), name: l.name, brand: '', qty: l.qty, peak: l.qty, unit: l.unit, loc, exp: l.exp, cat: l.cat === 'other' ? 'dry' : l.cat });
     });
     const bought = new Set(this.state.receipt.lines.map(l => lc(l.name)));
     const ticked = this.state.list.filter(l => !l.done && bought.has(lc(l.name))).length;
@@ -977,7 +1165,7 @@ class Component extends DCLogic {
     const ix = items.findIndex(i => lc(i.name) === lc(name));
     const cat = d.code ? d.cat : aisleOf(name, null) === 'other' ? 'dry' : aisleOf(name, null);
     if (ix >= 0) { const e = Math.min(items[ix].exp ?? 9999, d.exp ?? 9999), q = items[ix].qty + d.qty; items[ix] = { ...items[ix], qty: q, peak: Math.max(items[ix].peak || 0, q), loc: d.loc, exp: e === 9999 ? null : e }; }
-    else items.unshift({ id: ++uid, name, brand: d.brand.trim(), qty: d.qty, peak: d.qty, unit: d.unit, loc: d.loc, exp: d.exp, cat });
+    else items.unshift({ id: newId(), name, brand: d.brand.trim(), qty: d.qty, peak: d.qty, unit: d.unit, loc: d.loc, exp: d.exp, cat });
     if (d.code && !d.known) DB[d.code] = { name, brand: d.brand.trim(), cat: d.cat, loc: d.loc, days: d.exp, unit: d.unit };
     const list = this.state.list.filter(l => lc(l.name) !== lc(name) || l.done);
     const locLabel = LOCS.find(l => l[0] === d.loc)[1];
@@ -989,7 +1177,7 @@ class Component extends DCLogic {
   addToList(entries) {
     this.setState(s => {
       const open = this.openNames(s.list);
-      const add = entries.filter(e => !open.has(lc(e.name))).map(e => ({ id: ++uid, name: e.name, note: e.note, aisle: e.aisle || aisleOf(e.name), done: false }));
+      const add = entries.filter(e => !open.has(lc(e.name))).map(e => ({ id: newId(), name: e.name, note: e.note, aisle: e.aisle || aisleOf(e.name), done: false }));
       return { list: [...add, ...s.list] };
     });
   }
@@ -1094,15 +1282,12 @@ class Component extends DCLogic {
     try { d = JSON.parse(await f.text()); } catch (err) {}
     if (!d || !Array.isArray(d.items)) return this.toast('That file isn’t a Mise backup.');
     if (!window.confirm('Replace everything in Mise with this backup (' + d.items.length + ' items)?')) return;
-    const items = d.items.map(i => { const { expDay, ...rest } = i; return { ...rest, exp: expDay ? daysUntil(expDay) : null }; });
-    Object.keys(DB).forEach(k => delete DB[k]);
-    if (d.db && typeof d.db === 'object') Object.assign(DB, d.db);
-    [...items, ...(d.list || [])].forEach(x => { if (typeof x.id === 'number' && x.id >= uid) uid = x.id + 1; });
-    this.setState({ items, list: Array.isArray(d.list) ? d.list : [], planned: Array.isArray(d.planned) ? d.planned.filter(id => RECIPES.some(r => r.id === id)) : [], hist: d.hist && typeof d.hist === 'object' ? d.hist : {}, soonDays: typeof d.soonDays === 'number' ? d.soonDays : this.state.soonDays, settingsOpen: false, screen: 'kitchen', filter: 'all' });
-    this.toast('Backup restored · ' + items.length + ' items');
+    await this.applyKitchen({ ...d, soonDays: typeof d.soonDays === 'number' ? d.soonDays : this.state.soonDays });
+    this.setState({ settingsOpen: false, screen: 'kitchen', filter: 'all' });
+    this.toast('Backup restored · ' + d.items.length + ' items');
   }
   resetAll() {
-    if (!window.confirm('Empty your kitchen, grocery list, plans and remembered barcodes? This can’t be undone. Save a backup first if you might want them back.')) return;
+    if (!window.confirm('Empty your kitchen, grocery list, plans and remembered barcodes?' + (this.state.syncCode ? ' This also empties it on every phone you sync with.' : '') + ' This can’t be undone. Save a backup first if you might want them back.')) return;
     Object.keys(DB).forEach(k => delete DB[k]);
     this.setState({ items: [], list: [], planned: [], hist: {}, settingsOpen: false, screen: 'kitchen', filter: 'all', query: '' });
     this.toast('Mise is empty and ready to start fresh');
@@ -1264,7 +1449,7 @@ class Component extends DCLogic {
         done.forEach(l => {
           const ix = items.findIndex(i => lc(i.name) === lc(l.name));
           if (ix >= 0) items[ix] = { ...items[ix], qty: items[ix].qty + 1, peak: Math.max(items[ix].peak || 0, items[ix].qty + 1) };
-          else items.unshift({ id: ++uid, name: l.name, brand: '', qty: 1, peak: 1, unit: 'item', loc: ['dairy', 'meat'].includes(l.aisle) ? 'fridge' : l.aisle === 'frozen' ? 'freezer' : 'pantry', exp: null, cat: l.aisle === 'other' ? 'dry' : l.aisle });
+          else items.unshift({ id: newId(), name: l.name, brand: '', qty: 1, peak: 1, unit: 'item', loc: ['dairy', 'meat'].includes(l.aisle) ? 'fridge' : l.aisle === 'frozen' ? 'freezer' : 'pantry', exp: null, cat: l.aisle === 'other' ? 'dry' : l.aisle });
         });
         this.setState(st => ({ items, list: st.list.filter(l => !l.done), hist: addHist(st.hist, done.map(l => l.name)) }));
         this.toast(done.length + ' item' + (done.length > 1 ? 's' : '') + ' put away · tap one in your kitchen to set its date');
@@ -1341,6 +1526,14 @@ class Component extends DCLogic {
       toggleRemind: () => (s.remind ? this.disableReminders() : this.enableReminders()),
       calendarAll: () => this.calendarAll(),
       selCanCal: !!(selItem && selItem.exp != null && selItem.exp >= 1), calendarSel: () => this.calendarOne(selItem),
+      syncOn: !!s.syncCode, syncOff: !s.syncCode, syncCode: s.syncCode || '', syncBusy: s.syncState === 'busy',
+      syncStatus: s.syncState === 'offline' ? 'Sync paused · no connection. It catches up when you’re back online.' : s.syncAt ? 'Synced · ' + new Date(s.syncAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : 'Syncing…',
+      joinOpen: s.joinOpen, startSync: () => this.startSync(), openJoin: () => this.setState({ joinOpen: !s.joinOpen }),
+      joinCode: s.joinCode, onJoinCode: (e) => this.setState({ joinCode: e.target.value }),
+      joinSync: (e) => { e.preventDefault(); this.joinSync(); },
+      stopSync: () => this.stopSync(), deleteOnline: () => this.deleteOnline(), shareCode: () => this.shareCode(),
+      hasTip: !!TIP_URL, tipUrl: TIP_URL || '#',
+      privacyLine: s.syncCode ? 'With sync on, your kitchen is also kept online, locked by your sync code.' : 'Nothing else leaves it.',
       exportData: () => this.exportData(), importData: (e) => this.importData(e), resetAll: () => this.resetAll(),
       showInstallTip: !isStandalone(),
       installTip: /iphone|ipad|ipod/i.test(navigator.userAgent) ? 'In Safari, tap the Share button, then “Add to Home Screen”. It opens like an app and keeps your kitchen safer.' : 'In Chrome, open the ⋮ menu and tap “Install app” or “Add to Home screen”. It opens like an app.',
